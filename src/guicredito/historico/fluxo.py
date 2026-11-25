@@ -34,6 +34,10 @@ class _Parada(Exception):
         self.status = status
 
 
+class _SemLista(_Parada):
+    """No usable list (nothing found, or a name too common): the DJEN case is still opened."""
+
+
 def _data(texto: str | None) -> date | None:
     m = re.search(r"\d{2}/\d{2}/\d{4}", texto or "")
     if not m:
@@ -74,8 +78,8 @@ def _buscar(devedor: Devedor, cliente, max_paginas: int):
         lista = ler_lista(html)
         if lista.status in PARAR:
             raise _Parada(lista.status)
-        if lista.status == "nao_localizado":
-            return [], 0, 0, False
+        if lista.status in {"nao_localizado", "muitos_processos"}:
+            raise _SemLista(lista.status)
         if lista.status == "pagina_de_processo":
             unica = _linha_da_pagina(html, devedor.chave, url)
             return ([unica] if unica else []), 1, (0 if unica else 1), False
@@ -142,8 +146,11 @@ def _do_djen(caso: CasoDjen) -> ProcessoPessoa:
 
 def pesquisar(devedor: Devedor, cliente, pasta: Path, max_abertos: int, max_paginas: int) -> Pessoa:
     url = url_busca(devedor.nome)
+    sem_lista = None
     try:
         linhas, total, descartadas, truncada = _buscar(devedor, cliente, max_paginas)
+    except _SemLista as s:
+        linhas, total, descartadas, truncada, sem_lista = [], (0 if s.status == "nao_localizado" else None), 0, False, s.status
     except _Parada as p:
         return Pessoa(devedor, p.status, url, None, False, 0, ())
     processos = [_de_linha(l) for l in linhas]
@@ -153,7 +160,7 @@ def pesquisar(devedor: Devedor, cliente, pasta: Path, max_abertos: int, max_pagi
     passivos = sorted((p for p in processos if p.polo == "passivo" and p.processo not in djen),
                       key=lambda p: (p.recebido_em is None, -(p.recebido_em or date.min).toordinal()))
     abrir = djen | {p.processo for p in passivos[:max_abertos]}
-    situacao = "consultada" if linhas else "nenhum_processo"
+    situacao = "consultada" if linhas else ("muitos_processos" if sem_lista == "muitos_processos" else "nenhum_processo")
     feitos: list[ProcessoPessoa] = []
     for i, p in enumerate(processos):
         if p.processo not in abrir:

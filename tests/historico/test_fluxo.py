@@ -189,3 +189,12 @@ def test_mesma_posicao_duas_pessoas_dois_arquivos(tmp_path):
     respostas = {url_busca(JOAO): NAO_LOCALIZADO, url_busca("MARIA EXEMPLO SOUZA"): NAO_LOCALIZADO, **abertos(1)}
     rodar([a, b], ClienteFalso(respostas), tmp_path, escrever=lambda *a: None)
     assert len(list((tmp_path / "pessoas").glob("*.json"))) == 2
+
+
+def test_nome_comum_demais_nao_para(tmp_path):
+    muitos = "<html><p>Foram encontrados muitos processos para os parâmetros informados. Por favor, refine sua busca.</p></html>"
+    respostas = {url_busca(JOAO): muitos, **abertos(1, 2),
+                 url_busca("MARIA EXEMPLO SOUZA"): lista_html([linha_html(2, "MARIA EXEMPLO SOUZA")])}
+    pessoas = rodar(_tres_pessoas()[:2], ClienteFalso(respostas), tmp_path, escrever=lambda *a: None)
+    assert [p.situacao_busca for p in pessoas] == ["muitos_processos", "consultada"]
+    assert pessoas[0].processos[0].origem == "djen" and pessoas[0].processos[0].aberto

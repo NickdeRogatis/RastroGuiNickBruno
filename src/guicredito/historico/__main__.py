@@ -9,7 +9,7 @@ from guicredito.historico.cache import ClienteGravador
 from guicredito.historico.entrada import ler_devedores
 from guicredito.historico.fluxo import reprocessar, rodar
 
-_OK = {"consultada", "nenhum_processo"}
+_OK = {"consultada", "nenhum_processo", "muitos_processos"}
 
 
 def _positivo(valor: str) -> int:

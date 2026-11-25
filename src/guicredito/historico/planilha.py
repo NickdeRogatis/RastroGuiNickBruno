@@ -22,7 +22,8 @@ COLUNAS_PROCESSOS = (
     "Pessoa", "Processo", "Polo", "Rótulo no site", "Classe", "Assunto", "Recebido em", "Foro", "Vara",
     "Aberto?", "Situação", "Marcas", "Movimento que gerou a marca", "Link",
 )
-_SITUACAO = {"consultada": "consultada", "nenhum_processo": "nenhum processo", "nao_consultada": "não consultada"}
+_SITUACAO = {"consultada": "consultada", "nenhum_processo": "nenhum processo", "nao_consultada": "não consultada",
+             "muitos_processos": "nome comum demais (o site não lista)"}
 _COMO_LER = (
     ("O que é", "Os devedores dos casos de maior pontuação do DJEN, procurados pelo nome no e-SAJ (1º grau do TJSP). Não há nota: são os números para pensar um score de bom ou mau pagador."),
     ("Processos no e-SAJ", "Processos em que o nome da parte é igual ao do devedor (sem acento e sem diferença de maiúsculas). Nomes parecidos ficam fora. \"N+ (site: T)\" quer dizer que a lista foi cortada no limite de páginas."),
@@ -34,7 +35,7 @@ _COMO_LER = (
     ("Conferir no eproc", "Processos que passaram para o eproc. O eproc tem captcha e não é consultado automaticamente: abra no navegador."),
     ("Aviso: homônimo", "Nome igual pode ser outra pessoa. Sem CPF não dá para confirmar. Confira antes de concluir qualquer coisa."),
     ("Aviso: o que falta", "\"0 acordos\" quer dizer nenhum acordo só nos processos abertos, não na vida da pessoa. Processos do eproc, de outros tribunais e do 2º grau não aparecem."),
-    ("Situação da busca", "consultada; nenhum processo; não consultada (a rodada parou antes); captcha ou bloqueado (o site barrou e a rodada parou)."),
+    ("Situação da busca", "consultada; nenhum processo; nome comum demais (o e-SAJ pede para refinar e não lista nada: provável homônimo); não consultada (a rodada parou antes); captcha ou bloqueado (o site barrou e a rodada parou)."),
 )
 
 

@@ -91,3 +91,8 @@ def test_url_busca():
 def test_site_indisponivel():
     html = "<html><p>Atenção Não foi possível executar esta operação. Tente novamente mais tarde.</p></html>"
     assert ler_lista(html).status == "indisponivel"
+
+
+def test_muitos_processos():
+    html = "<html><p>Atenção Foram encontrados muitos processos para os parâmetros informados. Por favor, refine sua busca.</p></html>"
+    assert ler_lista(html).status == "muitos_processos"

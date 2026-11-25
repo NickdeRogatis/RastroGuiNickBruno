@@ -74,14 +74,17 @@ def _data_e_vara(texto: str) -> tuple[date | None, str]:
 
 def impedimento(html: str) -> str | None:
     """``pagina.diagnostico`` plus the e-SAJ soft refusal seen in the 25/11 run."""
-    if "nao foi possivel executar esta operacao" in normalizar(Arvore(html).raiz.texto()):
+    texto = normalizar(Arvore(html).raiz.texto())
+    if "nao foi possivel executar esta operacao" in texto:
         return "indisponivel"
+    if "foram encontrados muitos processos" in texto:
+        return "muitos_processos"  # a name too common: the site refuses to list it
     return diagnostico(html)
 
 
 def ler_lista(html: str) -> Lista:
     impedimento_ = impedimento(html)
-    if impedimento_ in {"captcha", "bloqueado", "indisponivel", "nao_localizado"}:
+    if impedimento_ in {"captcha", "bloqueado", "indisponivel", "nao_localizado", "muitos_processos"}:
         return Lista(impedimento_, 0 if impedimento_ == "nao_localizado" else None, (), False)
     raiz = Arvore(html).raiz
     linhas: list[LinhaLista] = []
