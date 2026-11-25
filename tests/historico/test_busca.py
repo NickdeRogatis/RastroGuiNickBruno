@@ -86,3 +86,8 @@ def test_url_busca():
     assert urlsplit(p2).path == "/cpopg/trocarPagina.do"
     assert q2["paginaConsulta"] == ["2"]
     assert destino_permitido(p1) and destino_permitido(p2)
+
+
+def test_site_indisponivel():
+    html = "<html><p>Atenção Não foi possível executar esta operação. Tente novamente mais tarde.</p></html>"
+    assert ler_lista(html).status == "indisponivel"

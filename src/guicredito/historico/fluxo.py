@@ -24,8 +24,8 @@ from guicredito.historico.cache import ClienteArquivo
 from guicredito.historico.marcas import marcar
 from guicredito.historico.modelos import CasoDjen, Devedor, LinhaLista, Pessoa, ProcessoPessoa
 
-PARAR = {"captcha", "bloqueado", "erro_rede", "erro_http", "redirecionamento_manual", "layout_nao_reconhecido"}
-_PARAR_PROCESSO = {"captcha", "bloqueado", "erro_rede", "redirecionamento_manual"}
+PARAR = {"captcha", "bloqueado", "indisponivel", "erro_rede", "erro_http", "redirecionamento_manual", "layout_nao_reconhecido"}
+_PARAR_PROCESSO = {"captcha", "bloqueado", "indisponivel", "erro_rede", "redirecionamento_manual"}
 _LIDOS = {"coletado", "coletado_parcial"}
 
 
@@ -177,14 +177,14 @@ def rodar(devedores: list[Devedor], cliente, saida: Path, max_abertos: int = 10,
                                          "devedores": [asdict(d) for d in devedores]})
     pessoas: list[Pessoa] = []
     parado = False
-    for d in devedores:
+    for ordem, d in enumerate(devedores, start=1):
         if parado:
             pessoas.append(Pessoa(d, "nao_consultada", url_busca(d.nome), None, False, 0, ()))
             continue
         pessoa = pesquisar(d, cliente, saida, max_abertos, max_paginas)
         pessoas.append(pessoa)
         (saida / "pessoas").mkdir(parents=True, exist_ok=True)
-        (saida / "pessoas" / f"{d.casos[0].posicao:02d}.json").write_text(
+        (saida / "pessoas" / f"{ordem:02d}.json").write_text(
             json.dumps(asdict(pessoa), ensure_ascii=False, indent=2, default=_json), encoding="utf-8")
         parado = pessoa.situacao_busca in PARAR
     if escrever is None:

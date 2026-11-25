@@ -47,3 +47,10 @@ def test_planilha_sem_colunas_da_erro(tmp_path):
     p = planilha(tmp_path, [(1, "x")], cabecalho=("#", "Pontos", "Processo"))
     with pytest.raises(ValueError):
         ler_devedores(p, 30)
+
+
+def test_varios_devedores_na_mesma_celula_viram_pessoas(tmp_path):
+    p = planilha(tmp_path, [(1, "JOÃO EXEMPLO DA SILVA; MARIA EXEMPLO SOUZA; JOSÉ SILVA"), (2, "MARIA EXEMPLO SOUZA")])
+    devedores = ler_devedores(p, 30)
+    assert [d.nome for d in devedores] == ["JOÃO EXEMPLO DA SILVA", "MARIA EXEMPLO SOUZA"]
+    assert [c.posicao for c in devedores[1].casos] == [1, 2]

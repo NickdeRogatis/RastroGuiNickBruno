@@ -29,12 +29,16 @@ def ler_devedores(planilha: Path, top: int) -> list[Devedor]:
             posicao = row["#"]
             if not isinstance(posicao, int) or not 1 <= posicao <= top:
                 continue
-            nome = _SUFIXO.sub("", str(row["Devedor"] or "")).strip()
-            chave = normalizar(nome)
-            if chave == "nao identificado" or len(chave.split()) < PALAVRAS_MINIMAS:
-                continue
             caso = CasoDjen(posicao, int(row["Pontos"] or 0), normalizar_cnj(str(row["Processo"])))
-            por_chave.setdefault(chave, (nome, []))[1].append(caso)
+            # The DJEN sheet joins several debtors of one case with "; ".
+            for nome in _SUFIXO.sub("", str(row["Devedor"] or "")).split(";"):
+                nome = nome.strip()
+                chave = normalizar(nome)
+                if chave == "nao identificado" or len(chave.split()) < PALAVRAS_MINIMAS:
+                    continue
+                casos = por_chave.setdefault(chave, (nome, []))[1]
+                if caso not in casos:
+                    casos.append(caso)
     finally:
         wb.close()
     devedores = [

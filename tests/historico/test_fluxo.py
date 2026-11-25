@@ -174,3 +174,18 @@ def test_reprocessar_nao_faz_requisicao(tmp_path):
     por_num = {x.processo: x for x in de_novo[0].processos}
     assert por_num[cnj(2)].status == "nao_baixado"
     assert por_num[cnj(1)].aberto is True
+
+
+def test_site_indisponivel_num_processo_para(tmp_path):
+    respostas = {url_busca(JOAO): lista_html([linha_html(1, JOAO)]),
+                 url_consulta(cnj(1)): FalhaConsulta("indisponivel", "x")}
+    pessoas = rodar(_tres_pessoas()[:2], ClienteFalso(respostas), tmp_path, escrever=lambda *a: None)
+    assert [p.situacao_busca for p in pessoas] == ["indisponivel", "nao_consultada"]
+
+
+def test_mesma_posicao_duas_pessoas_dois_arquivos(tmp_path):
+    a = devedor()
+    b = devedor("MARIA EXEMPLO SOUZA", "maria exemplo souza", 1, 1)
+    respostas = {url_busca(JOAO): NAO_LOCALIZADO, url_busca("MARIA EXEMPLO SOUZA"): NAO_LOCALIZADO, **abertos(1)}
+    rodar([a, b], ClienteFalso(respostas), tmp_path, escrever=lambda *a: None)
+    assert len(list((tmp_path / "pessoas").glob("*.json"))) == 2

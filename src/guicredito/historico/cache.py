@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from guicredito.aprofundamento.cliente import FalhaConsulta
+from guicredito.historico.busca import impedimento
 
 
 def _arquivo(pasta: Path, url: str) -> Path:
@@ -24,8 +25,14 @@ class ClienteGravador:
         self.pasta = Path(pasta)
 
     def get(self, url: str) -> str:
-        html = self.cliente.get(url)
         destino = _arquivo(self.pasta, url)
+        if destino.exists():  # running again into the same folder resumes without asking twice
+            return destino.read_text(encoding="utf-8")
+        html = self.cliente.get(url)
+        parada = impedimento(html)
+        if parada in {"captcha", "bloqueado", "indisponivel"}:
+            # never keep a refusal page: a later run must ask again
+            raise FalhaConsulta(parada, "O e-SAJ recusou a consulta; nada foi repetido.")
         destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(html, encoding="utf-8")
         registro = {"url": url, "arquivo": destino.name, "baixado_em": datetime.now(timezone.utc).isoformat()}
