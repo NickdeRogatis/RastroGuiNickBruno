@@ -64,3 +64,9 @@ def test_trecho_guarda_texto_original():
     marcas, trechos = marcar("Em andamento", movs("Decisão", "Homologação de Transação entre as partes"))
     assert marcas == ("acordo", "ativo")
     assert trechos == ("Homologação de Transação entre as partes",)
+
+
+def test_extinto_pelas_movimentacoes():
+    # e-SAJ shows no status tag for many cases; the movements still say it
+    assert marcar(None, movs("Extinto o processo por abandono"))[0] == ("extinto",)
+    assert "extinto" not in marcar(None, movs("Extinta a execução pelo pagamento"))[0]

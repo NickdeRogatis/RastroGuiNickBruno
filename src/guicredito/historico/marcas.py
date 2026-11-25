@@ -29,6 +29,7 @@ _PADROES = {
     ),
     "penhora": re.compile(r"\bpenhora\b|penhorad[oa]"),
     "arquivado": re.compile(r"arquivad|remetid\w* ao arquivo|arquivamento"),
+    "extinto": re.compile(r"\bextint[oa]\b|extincao d[oa] (?:processo|execucao|feito)"),
 }
 
 
@@ -45,8 +46,10 @@ def marcar(situacao: str | None, movimentos: list[list[str]]) -> tuple[tuple[str
         for marca, padrao in _PADROES.items():
             if marca not in achados and padrao.search(texto):
                 achados[marca] = original
-    if "extint" in sit and "pagamento" not in achados:
-        achados["extinto"] = None
+    if "extint" in sit:
+        achados.setdefault("extinto", None)
+    if "pagamento" in achados:
+        achados.pop("extinto", None)  # paid is the more useful reading of "extinto"
     if not ({"arquivado", "extinto", "pagamento"} & achados.keys()) and sit in {"", "em andamento"}:
         achados["ativo"] = None
     marcas = tuple(m for m in MARCAS if m in achados)
