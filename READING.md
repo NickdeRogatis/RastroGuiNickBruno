@@ -49,3 +49,24 @@ Come back to the spec when you want the rule behind a number, not the code that 
 [docs/superpowers/plans/2026-11-08-djen-casos.md](docs/superpowers/plans/2026-11-08-djen-casos.md) is the build recipe (ten tasks). Read it to see how the code was written. You do not need it to see what the code does.
 
 `dados/cadernos/` holds the downloaded zips, about 700 MB for those five days. Leave them closed. The code reads them. Git ignores `dados/` and `saida/` because both contain names from the gazette.
+
+## Step 4: debtor history (`guicredito.historico`)
+
+It takes the top 30 cases of the DJEN workbook and searches each debtor by name on e-SAJ (TJSP first instance). It counts their cases and opens up to 10 of them, plus the DJEN case, to look for settlements, payments and no-asset rulings. It does not change the score. Design: [docs/superpowers/specs/2026-11-25-historico-devedores-design.md](docs/superpowers/specs/2026-11-25-historico-devedores-design.md).
+
+```
+.venv/bin/python -m guicredito.historico consultar --planilha saida/casos_djen_....xlsx
+.venv/bin/python -m guicredito.historico reprocessar --saida saida/historico/<pasta>
+```
+
+Read in this order:
+
+1. [src/guicredito/historico/modelos.py](src/guicredito/historico/modelos.py): `Devedor`, `LinhaLista`, `ProcessoPessoa`, `Pessoa`.
+2. [src/guicredito/historico/entrada.py](src/guicredito/historico/entrada.py): `ler_devedores`. Top N rows, removes `[avalista/sócio]`, skips names under 3 words, and merges the same person.
+3. [src/guicredito/historico/busca.py](src/guicredito/historico/busca.py): `url_busca`, `ler_lista`, `filtrar` (exact name only), `polo`.
+4. [src/guicredito/historico/marcas.py](src/guicredito/historico/marcas.py): the patterns for settlement, payment, no assets, seizure, archived, extinct and active. Filings never mark.
+5. [src/guicredito/historico/cache.py](src/guicredito/historico/cache.py): every page is saved, so `reprocessar` needs no network.
+6. [src/guicredito/historico/fluxo.py](src/guicredito/historico/fluxo.py): `pesquisar` (one person) and `rodar` (the batch, which stops on captcha or block and still writes the sheet).
+7. [src/guicredito/historico/planilha.py](src/guicredito/historico/planilha.py): `pessoas.xlsx`, with the Pessoas, Processos and Como ler sheets.
+
+Output goes to `saida/historico/<AAAAMMDD_HHMMSS>/`, which is not in git.
