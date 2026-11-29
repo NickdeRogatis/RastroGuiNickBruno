@@ -1,0 +1,20 @@
+{
+  "verificado_em": "2026-11-29",
+  "djen": {
+    "url_base": "https://comunicaapi.pje.jus.br/api/v1/comunicacao",
+    "capacidades": ["nomeParte", "numeroProcesso", "intervalo_datas"],
+    "paginacao": {"parametro": "pagina", "inicio": 1, "tamanho_testado": 100},
+    "campos": ["status", "count", "items", "id", "numero_processo", "texto", "ativo", "data_cancelamento", "destinatarios"],
+    "criterio_fim": "Itens recebidos reconciliados com count; inconsistências ficam parciais",
+    "limites_observados": "100 itens por página funcionaram. Teto máximo da fonte não demonstrado.",
+    "estados_de_falha": ["bloqueada", "erro", "parcial"]
+  },
+  "esaj": {
+    "url_base": "https://esaj.tjsp.jus.br/cpopg/",
+    "capacidades": ["DOCPARTE", "NUMPROC", "capa", "movimentos_publicos"],
+    "paginacao": {"endpoint": "trocarPagina.do", "parametro": "paginaConsulta"},
+    "criterio_fim": "Fim da paginação reconhecida. Limites e layouts não reconhecidos ficam pendentes.",
+    "limites_observados": "185 resultados para CNPJ Miruna na sondagem. Total máximo não verificado.",
+    "estados_de_falha": ["bloqueada", "erro", "parcial", "conferir_eproc"]
+  }
+}
