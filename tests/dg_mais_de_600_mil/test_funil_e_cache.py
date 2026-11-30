@@ -82,7 +82,7 @@ def test_funil_so_mencao_diario_consulta_apenas_candidatos_e_cria_aba(tmp_path, 
     assert resumo.so_mencao_diario is True
 
     wb = load_workbook(planilha)
-    assert wb.sheetnames == ["Casos", "Publicações", "Candidatos (diário)", "Pendentes", "Como ler"]
+    assert wb.sheetnames == ["Casos", "Publicações", "Candidatos (diário)", "Pendentes", "Como ler", "Evidências dos alertas"]
     casos = list(wb["Casos"].iter_rows(min_row=2, values_only=True))
     assert len(casos) == 1
     assert casos[0][2] == formatar(n_mencao_acima)

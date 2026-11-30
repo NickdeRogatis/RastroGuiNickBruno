@@ -17,8 +17,8 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.worksheet import Worksheet
 
 from guicredito.dg_mais_de_600_mil.modelos import (
@@ -39,14 +39,30 @@ from guicredito.djen.planilha import (
     _texto,
     _tipo_credor,
     _trecho_principal,
+    _patrimonio, _alertas, _valores_score, _valores_alertas, _aba_evidencias_alertas, _legenda_alertas,
 )
 from guicredito.djen.texto import formatar_cnj
 
-_VERDE = PatternFill(fill_type="solid", fgColor="FFC6EFCE")
-_AMARELO = PatternFill(fill_type="solid", fgColor="FFFFEB9C")
-_QUEBRA = Alignment(wrap_text=True)
+_QUEBRA = Alignment(wrap_text=True, vertical="top")
 _NEGRITO = Font(bold=True)
 _LIMITE_LINHAS_EXCEL = 1_048_575
+
+
+def destino_score_v2(caminho: Path) -> Path:
+    """Resume this version's export, but never replace a legacy/review workbook."""
+    if not caminho.exists():
+        return caminho
+    try:
+        wb = load_workbook(caminho, read_only=True, data_only=True)
+        try:
+            atual = "Casos" in wb.sheetnames and "Versão do score" in next(wb["Casos"].values)
+        finally:
+            wb.close()
+        if atual:
+            return caminho
+    except (OSError, ValueError, KeyError, StopIteration):
+        pass
+    return destino_score_v2(caminho.with_name(caminho.stem + "_score_v2.xlsx"))
 
 _COLUNAS_EXTRAS = (
     "Valor da causa (R$)",
@@ -58,8 +74,8 @@ _EXPLICACAO_EXTRAS = (
     "Origem verificável do valor aceito (portal/fonte e evidência local; clique se houver link).",
     "Data em que a capa foi consultada ou importada.",
 )
-_COLUNAS_FILTRO = _COLUNAS_BASE + _COLUNAS_EXTRAS
-_EXPLICACAO_FILTRO = _EXPLICACAO_BASE + _EXPLICACAO_EXTRAS
+_COLUNAS_FILTRO = _COLUNAS_BASE[:15] + _COLUNAS_EXTRAS + _COLUNAS_BASE[15:]
+_EXPLICACAO_FILTRO = _EXPLICACAO_BASE[:15] + _EXPLICACAO_EXTRAS + _EXPLICACAO_BASE[15:]
 
 
 def _escrever(ws: Worksheet, valores: list[object]) -> None:
@@ -111,22 +127,19 @@ def _aba_casos(ws: Worksheet, casos: list[CasoConfirmado]) -> None:
                 _tipo_credor(caso),
                 _devedor(caso),
                 _rotulos(caso, (Bloco.DESGASTE,)),
-                _rotulos(caso, (Bloco.ACORDO, Bloco.IMOVEL, Bloco.TRANSITO, Bloco.VEICULO)),
-                _rotulos(caso, (Bloco.DESCONTO, Bloco.ALERTA)),
+                _patrimonio(item),
+                _alertas(caso),
                 f"{caso.ultima_data:%d/%m} · {caso.ultimo_tipo}",
                 caso.n_publicacoes,
-                _trecho_principal(caso),
+                _trecho_principal(item),
                 valor_num,
                 _texto_fonte(ver),
                 _data_consulta(ver.consultado_em),
+                *_valores_score(item),
+                *_valores_alertas(caso),
             ],
         )
         linha = indice + 1
-        celula_pontos = ws.cell(linha, 2)
-        if item.pontos.total >= 75:
-            celula_pontos.fill = _VERDE
-        elif item.pontos.total >= 50:
-            celula_pontos.fill = _AMARELO
         celula_proc = ws.cell(linha, 3)
         if caso.link:
             celula_proc.hyperlink = caso.link
@@ -143,7 +156,8 @@ def _aba_casos(ws: Worksheet, casos: list[CasoConfirmado]) -> None:
 
     ultima = ws.cell(1, len(_COLUNAS_FILTRO)).column_letter
     ws.auto_filter.ref = f"A1:{ultima}{ws.max_row}"
-    larguras = (6, 10, 28, 10, 28, 40, 32, 18, 32, 36, 36, 36, 24, 16, 48, 20, 44, 16)
+    larguras = (6, 10, 28, 10, 28, 40, 32, 18, 32, 36, 36, 36, 24, 16, 48, 20, 44, 16,
+                30, 20, 16, 16, 16, 16, 16, 32, 28, 55, 44, 44, 44)
     for indice, largura in enumerate(larguras, start=1):
         ws.column_dimensions[ws.cell(1, indice).column_letter].width = largura
 
@@ -219,11 +233,6 @@ def _aba_candidatos_diario(ws: Worksheet, candidatos: list[CandidatoDiario]) -> 
             ],
         )
         linha = indice + 1
-        celula_pontos = ws.cell(linha, 2)
-        if item.pontos.total >= 75:
-            celula_pontos.fill = _VERDE
-        elif item.pontos.total >= 50:
-            celula_pontos.fill = _AMARELO
         if caso.link:
             ws.cell(linha, 3).hyperlink = caso.link
         ws.cell(linha, 9).number_format = "#,##0.00"
@@ -264,6 +273,7 @@ def _aba_como_ler(ws: Worksheet, resumo: ResumoRodadaFiltrada) -> None:
     _escrever(ws, ["Coluna", "O que significa"])
     for coluna, explicacao in zip(_COLUNAS_FILTRO, _EXPLICACAO_FILTRO, strict=True):
         _escrever(ws, [coluna, explicacao])
+    _legenda_alertas(ws, resumo.cobertura_alertas)
     _escrever(ws, [])
     _escrever(ws, ["Como os pontos são calculados"])
     for linha in _PONTOS:
@@ -392,6 +402,10 @@ def escrever_planilha_filtrada(
         _aba_candidatos_diario(wb.create_sheet("Candidatos (diário)"), candidatos_diario)
     _aba_pendentes(wb.create_sheet("Pendentes"), pendentes)
     _aba_como_ler(wb.create_sheet("Como ler"), resumo)
+    # Include pending/candidate evidence too, once per CNJ.
+    itens_alertas = {x.caso_pontuado.caso.numero_processo: x.caso_pontuado
+                    for x in [*casos, *pendentes, *(candidatos_diario or [])]}
+    _aba_evidencias_alertas(wb.create_sheet("Evidências dos alertas"), list(itens_alertas.values()))
 
     fd, temporario = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp.xlsx")
     os.close(fd)

@@ -1,5 +1,41 @@
 # Where to read
 
+## Histórico: salvar aos poucos, parar e continuar
+
+O histórico atualiza `pessoas.xlsx` após cada pessoa analisada, mantendo as demais
+linhas como não consultadas. O terminal informa a pessoa atual e confirma cada
+atualização. Pressione **Ctrl+C uma vez** e aguarde a confirmação de salvamento.
+Se a interrupção ocorrer durante a leitura de um processo, as análises já
+concluídas daquela pessoa e as páginas baixadas ficam disponíveis para retomada.
+
+Para começar e, depois, continuar, execute o mesmo comando na raiz do projeto:
+
+```sh
+PYTHONPATH=src .venv/bin/python -u -m guicredito.historico consultar \
+  --planilha saida/casos_djen_2026-11-12_a_2026-11-29.xlsx \
+  --saida saida/historico/20261112_a_20261129_top30 \
+  --intervalo 10
+```
+
+As pessoas concluídas são reutilizadas; as pendentes continuam usando o cache.
+Para selecionar um intervalo em vez do topo, substitua `--top` por
+`--posicoes 6-15` (até dez posições, também aceita `1,3,5`) e use outra pasta,
+por exemplo `--saida saida/historico/20261112_a_20261129_posicoes6-15`.
+Os números correspondem à coluna `#` da planilha original.
+A seleção e os limites precisam ser os mesmos. Para mudar a seleção, os limites
+ou fazer uma coleta atualizada, escolha outra pasta. Sem `--saida`, o comando
+agora usa uma pasta estável com o nome da planilha e o top, em vez de criar uma
+pasta por horário. Rodadas antigas precisam de `--saida` apontando à pasta antiga.
+
+Para ver o progresso no Excel, feche e reabra `pessoas.xlsx`; o Excel não atualiza
+automaticamente um arquivo que já está aberto. Evite editar a planilha gerada
+durante a coleta. Se o Excel impedir sua substituição, feche-o e repita o comando:
+o resultado da pessoa já foi salvo separadamente antes da atualização da planilha.
+Cada substituição da planilha é atômica, preservando a versão anterior se falhar.
+Encerrar à força pode impedir o salvamento da pessoa atual, mas os resultados já
+gravados permanecem. `reprocessar --saida PASTA` continua recalculando as análises
+das páginas salvas, sem rede, mesmo para pessoas anteriormente concluídas.
+
 Read this file first. It is the map of the command you just ran.
 
 The command downloads five business days of the São Paulo court gazette from the national DJEN API, keeps collection cases against a natural person, scores them, and writes an Excel file. One run produced `saida/casos_djen_2026-11-02_a_2026-11-06.xlsx` (300 cases).
@@ -70,3 +106,11 @@ Read in this order:
 7. [src/guicredito/historico/planilha.py](src/guicredito/historico/planilha.py): `pessoas.xlsx`, with the Pessoas, Processos and Como ler sheets.
 
 Output goes to `saida/historico/<AAAAMMDD_HHMMSS>/`, which is not in git.
+
+## Score v2 — 29/11/2026
+
+O comportamento atual está em [READING_SCORE.md](READING_SCORE.md). As descrições históricas acima sobre bônus de avaliação/leilão e descarte de PJ foram substituídas. Eventos datados (`djen/eventos.py`) alimentam fase do imóvel (`djen/fases.py`) e acordo recente com identidade confirmada (`djen/acordos.py`). A planilha explica os componentes e preserva arquivos de rodadas anteriores.
+
+## Alertas informativos — condomínio, RJ e falência
+
+[READING_ALERTAS.md](READING_ALERTAS.md) explica os estados, evidências e a importação local opcional. `djen/alertas.py` extrai/consolida os avisos; `djen/alertas_locais.py` valida o JSON e a cobertura. Ambos os modos DJEN mostram as três flags e a aba **Evidências dos alertas**, sem alterar score ou seleção.

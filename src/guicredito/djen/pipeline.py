@@ -1,34 +1,14 @@
-# What this file is for: it is the "main" of the project.
-# `python -m guicredito.djen` lands here. It downloads the TJSP gazettes for
-# the chosen days, keeps the collection cases, marks settlements in other
-# cases, drops company-only, bank, already-settled and under-one-year cases,
-# scores the rest,
-# and writes the Excel sheet. Every other file is one step called from here.
-"""Run the whole command, from dates to the printed summary.
+"""Discover DJEN cases, merge history, score v2 and export a new workbook.
 
-``__main__.py`` calls ``main``. ``main`` reads ``--inicio``, ``--fim``,
-``--limite``, ``--tribunal`` and ``--historico``. With no dates,
-``periodo_padrao`` in ``fonte.py`` picks the last five weekdays through
-yesterday.
-
-``rodar`` is the sequence. ``fonte.baixar_caderno`` saves one zip per
-weekday, plus ``historico`` weekdays before ``inicio`` that are read only
-to find settlements. ``leitura.ler_caderno`` yields every publication.
-``partes`` keeps only collection classes. ``casos.resumir`` and
-``casos.montar_casos`` fold those publications into one case per process
-number, and ``casos.marcar_acordos`` adds points for a settlement in the
-debtor's other cases. Company-only debtors, bank creditors, cases with
-a settlement in force (``Caso.acordo_vigente``) and cases under one year
-old are dropped. ``pontuacao`` scores what remains and
-keeps the top ``limite`` (300). The zip is read a second time, only for
-those winning case numbers, so the Publicações sheet can hold their full
-text. ``planilha.escrever_planilha`` writes ``saida/casos_djen_....xlsx``.
-``main`` then prints the funnel counts.
+Banks, active settlements and cases below the legacy age threshold are excluded.
+Company-only debtors participate. History coverage is limited to cadernos read;
+settlement recency is measured against the end of the requested period.
 """
 
 import argparse
 import sys
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -52,6 +32,10 @@ from guicredito.djen.modelos import (
 from guicredito.djen.partes import classe_de_cobranca
 from guicredito.djen.planilha import escrever_planilha
 from guicredito.djen.pontuacao import ordenar, pontuar, recente
+from guicredito.djen.acordos import ler_vinculos
+from guicredito.djen.modelos import VinculoRevisado
+from guicredito.djen.alertas import extrair_alertas, consolidar_alertas
+from guicredito.djen.alertas_locais import carregar_alertas_locais, cobertura_alertas
 
 
 def rodar(
@@ -65,7 +49,11 @@ def rodar(
     pasta_saida: Path = Path("saida"),
     cliente: ClienteHttp | None = None,
     agora: datetime | None = None,
+    vinculos: tuple[VinculoRevisado, ...] = (),
+    evidencias_alertas: Path | None = None,
 ) -> tuple[Path, ResumoRodada]:
+    locais, vinculos_alertas, _, fonte_alertas = carregar_alertas_locais(evidencias_alertas)
+    evidencias = list(locais)
     http = cliente or ClienteUrllib()
     momento = agora or datetime.now()
     cadernos = []
@@ -91,15 +79,21 @@ def rodar(
     for _info, caminho in cadernos:
         for pub in ler_caderno(caminho):
             publicacoes_lidas += 1
+            evidencias.extend(extrair_alertas(pub))
             if classe_de_cobranca(pub.classe):
                 publicacoes_cobranca += 1
                 resumos.append(resumir(pub))
-    resumos_historico = list(_resumos_de_cobranca(cadernos_historico))
+    resumos_historico = list(_resumos_de_cobranca(cadernos_historico, evidencias))
 
-    casos = montar_casos(resumos)
-    casos = marcar_acordos(casos, casos + montar_casos(resumos_historico))
-    so_empresa = [caso for caso in casos if caso.so_empresa]
-    restantes = [caso for caso in casos if not caso.so_empresa]
+    # Merge history before determining settlement status: a later default wins.
+    referencia = montar_casos([*resumos_historico, *resumos])
+    do_periodo = {r.numero_processo for r in resumos}
+    contagens = {c.numero_processo: c.n_publicacoes for c in montar_casos(resumos)}
+    casos = [replace(c, n_publicacoes=contagens[c.numero_processo])
+             for c in referencia if c.numero_processo in do_periodo]
+    casos = marcar_acordos(casos, referencia, data_referencia=fim, vinculos=vinculos)
+    casos = consolidar_alertas(casos, evidencias, vinculos_alertas, referencia=fim)
+    restantes = casos
     banco = [caso for caso in restantes if caso.tipo_credor is TipoCredor.BANCO]
     restantes = [caso for caso in restantes if caso.tipo_credor is not TipoCredor.BANCO]
     com_acordo = [caso for caso in restantes if caso.acordo_vigente]
@@ -112,6 +106,12 @@ def rodar(
     publicacoes = _publicacoes_dos_casos(cadernos, numeros)
 
     caminho = pasta_saida / f"casos_djen_{inicio:%Y-%m-%d}_a_{fim:%Y-%m-%d}.xlsx"
+    # A previous workbook may contain human review or be referenced by a selection.
+    base = caminho.stem
+    versao = 2
+    while caminho.exists():
+        caminho = pasta_saida / f"{base}_rodada_{versao}.xlsx"
+        versao += 1
     resumo = ResumoRodada(
         inicio=inicio,
         fim=fim,
@@ -120,21 +120,24 @@ def rodar(
         publicacoes_lidas=publicacoes_lidas,
         publicacoes_cobranca=publicacoes_cobranca,
         processos=len(casos),
-        processos_so_empresa=len(so_empresa),
+        processos_so_empresa=0,
         processos_banco=len(banco),
         processos_recentes=len(recentes),
         processos_acordo=len(com_acordo),
         dias_historico=len(cadernos_historico),
         casos_na_planilha=len(escolhidos),
         gerado_em=momento,
+        cobertura_alertas=cobertura_alertas([*cadernos, *cadernos_historico], fonte_alertas),
     )
     escrever_planilha(caminho, escolhidos, publicacoes, resumo)
     return caminho, resumo
 
 
-def _resumos_de_cobranca(cadernos: Iterable[tuple[object, Path]]) -> Iterable[ResumoPublicacao]:
+def _resumos_de_cobranca(cadernos: Iterable[tuple[object, Path]], evidencias=None) -> Iterable[ResumoPublicacao]:
     for _info, caminho in cadernos:
         for pub in ler_caderno(caminho):
+            if evidencias is not None:
+                evidencias.extend(extrair_alertas(pub))
             if classe_de_cobranca(pub.classe):
                 yield resumir(pub)
 
@@ -157,6 +160,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--fim", help="AAAA-MM-DD")
     parser.add_argument("--limite", type=int, default=300)
     parser.add_argument("--tribunal", default="TJSP")
+    parser.add_argument("--vinculos-acordos", type=Path, help="JSON de identidades revisadas entre processos")
+    parser.add_argument("--evidencias-alertas", type=Path, help="JSON local de evidências e vínculos revisados; não altera o score")
     parser.add_argument(
         "--historico",
         type=int,
@@ -195,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         limite=args.limite,
         historico=args.historico,
         cliente=ClienteUrllib(),
+        vinculos=ler_vinculos(args.vinculos_acordos) if args.vinculos_acordos else (),
+        evidencias_alertas=args.evidencias_alertas,
     )
     print(f"Dias com caderno: {len(resumo.cadernos)} (sem caderno: {len(resumo.dias_sem_caderno)})")
     if args.historico:

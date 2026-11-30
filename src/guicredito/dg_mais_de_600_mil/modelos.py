@@ -137,6 +137,7 @@ class ResumoRodadaFiltrada:
     candidatos_mencao_diario: int = 0
     candidatos_mencao_pendentes: int = 0
     cache_cadernos_reutilizado: bool = False
+    cobertura_alertas: str = "Somente fontes lidas; sem informação não significa ausência."
 
     @property
     def cobertura_parcial(self) -> bool:

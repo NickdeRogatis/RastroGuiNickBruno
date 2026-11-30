@@ -16,9 +16,10 @@ Como ler explains each Casos column, repeats the points from
 """
 
 from pathlib import Path
+from math import ceil
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font
 from openpyxl.worksheet.worksheet import Worksheet
 
 from guicredito.djen.modelos import (
@@ -30,12 +31,11 @@ from guicredito.djen.modelos import (
     TipoCredor,
 )
 from guicredito.djen.texto import formatar_cnj, limpar_para_excel
+from guicredito.djen.alertas import TIPOS, ROTULOS, ESTADOS
 
 _LIMITE_EXCEL = 32767
 _SUFIXO_CORTE = "[texto cortado]"
-_VERDE = PatternFill(fill_type="solid", fgColor="FFC6EFCE")
-_AMARELO = PatternFill(fill_type="solid", fgColor="FFFFEB9C")
-_QUEBRA = Alignment(wrap_text=True)
+_QUEBRA = Alignment(wrap_text=True, vertical="top")
 _NEGRITO = Font(bold=True)
 
 _COLUNAS = (
@@ -54,36 +54,50 @@ _COLUNAS = (
     "Última publicação",
     "Publicações no período",
     "Trecho principal",
+    "Versão do score", "Fase do imóvel", "Pontos de acordo", "Pontos de imóvel",
+    "Pontos de espólio", "Pontos de codevedor", "Descontos", "Data do acordo",
+    "Processo do acordo", "Pendências",
+    *ROTULOS.values(),
 )
 _EXPLICACAO = (
     "Posição na lista, da maior pontuação para a menor.",
-    "Soma de 0 a 100. Verde a partir de 75; amarelo de 50 a 74.",
+    "Score v2: máximo teórico 98; não é probabilidade. Sem faixas de qualidade até calibração.",
     "Número CNJ com máscara. O link abre a publicação mais recente.",
     "Ano da dívida: o mais antigo entre o processo e os autos de origem citados.",
-    "Comarca tirada do órgão. Foro Central e Regionais contam como São Paulo.",
+    "Comarca expressa no órgão; sem indicação explícita, preserva o rótulo original. Não informa endereço da parte ou do imóvel.",
     "Classe processual da publicação mais recente.",
     "Credor de maior precedência: fundo, depois banco, empresa e pessoa.",
     "Fundo ⚑, Pessoa ou Empresa. Vazio se não houver credor. Bancos ficam fora.",
-    'Pessoa física. "não identificado" se não houver. "[avalista/sócio]" quando o polo passivo também tem empresa.',
+    'Devedores identificados, PF ou PJ; composição passiva não prova aval ou sociedade.',
     "Rótulos dos sinais de desgaste.",
     "Acordo em outro processo, imóvel, trânsito em julgado e veículo.",
     "Descontos e alertas (⚠).",
     "Data e tipo da publicação mais recente no período.",
     "Quantas publicações desse processo entraram no período.",
-    "Frase do sinal positivo de maior pontuação, entre aspas.",
+    "Evidência de contribuição efetiva; sem bônus, mostra justificativa ou alerta.",
+    "Versão das regras aplicadas.", "Fase consolidada por eventos; incerto exige revisão.",
+    "Maior acordo recente confirmado: 20, 30 ou 40.", "Bônus imobiliário exclusivo: 0, 20 ou 25.",
+    "Espólio no polo passivo: 5.", "Dois devedores distintos: 5 por caso.",
+    "Descontos legados e de fase tardia, sem duplicar avaliação e leilão.",
+    "Data do evento; aproximação pela publicação explicitada quando utilizada.",
+    "CNJ de origem do acordo pontuado.", "Identidade e ambiguidades a conferir.",
+    "Dívida condominial vinculada ao imóvel-alvo; menção a condomínio não basta. Veja evidências e imóvel.",
+    "Situação de recuperação judicial da parte identificada; pedido é indício. Veja sujeito, polo e fonte.",
+    "Situação de falência da parte identificada; pedido é indício. Veja sujeito, polo e fonte.",
 )
 _PONTOS = (
-    "Acordo homologado no próprio processo: o caso fica fora da planilha, salvo se uma publicação posterior noticiar o descumprimento.",
-    "Acordo em outro processo (máx. 30): o mesmo devedor tem acordo homologado, e não descumprido, em outro processo lido na rodada 30. Só nomes com 3 palavras ou mais.",
-    "Imóvel (máx. 25): leilão negativo 20; imóvel penhorado, matrícula ou avaliação 15; bem de família 8; penhora 6. Penhora levantada por decisão apaga a penhora daquela publicação e das anteriores.",
-    "Trânsito em julgado (máx. 15): texto cita trânsito em julgado 15; cumprimento de sentença sem essa frase 10.",
-    "Desgaste (máx. 15): bloqueio ou pesquisa com resultado negativo 10; acordo frustrado 10; arquivamento provisório 8.",
-    "Veículo (máx. 3): Renajud ou veículo 3.",
+    "Acordo vigente no próprio processo exclui o caso; descumprimento posterior permite reentrada.",
+    "Acordo externo nos últimos cinco anos: identidade confirmada 20; com imóvel ligado ao acordo 30; com resultado patrimonial comprovado 40. Apenas o maior nível. Nome igual não confirma identidade.",
+    "Imóvel identificado antes da avaliação 25; penhora específica sem avaliação 20. Não se somam.",
+    "Avaliação realizada/aguardando homologação: sem bônus de imóvel e desconto 20. Leilão designado/realizado/deserto: sem bônus de imóvel e desconto 30. Apenas a maior penalidade de fase.",
+    "Penhora levantada por decisão retira o bônus do imóvel atingido; fases ambíguas exigem revisão.",
+    "Espólio devedor 5; codevedor confirmado 5 por caso; PJ neutra e admitida na seleção.",
+    "Trânsito em julgado 15; cumprimento sem essa confirmação 10. Veículo 3.",
     "Credor (máx. 5): Empresa, Pessoa ou Fundo 5. Credor banco fica fora da planilha.",
-    "Idade: processo com menos de 1 ano fica fora. A idade não soma pontos.",
-    "Descontos, sem teto: superendividamento −10; ausência de bens ou art. 921 −10; prescrição intercorrente −10; Defensoria −5; justiça gratuita deferida ao devedor −5; devedor não identificado −15.",
-    "Alerta, sem pontos: devedor não localizado; idoso(a); salário ou aposentadoria impenhorável.",
-    "O total nunca fica abaixo de 0. Dentro de cada bloco, os pontos somam até o máximo do bloco.",
+    "Desgaste, bem de família e penhora genérica não somam pontos; continuam visíveis como sinais/alertas.",
+    "Mantidos descontos: superendividamento −10; sem bens/art. 921 −10; prescrição −10; Defensoria −5; gratuidade do devedor −5; devedor não identificado −15.",
+    "Mantido filtro legado de idade por ano: não é cálculo exato em meses.",
+    "Total mínimo zero, máximo teórico 98; não é probabilidade de compra. Sem faixas de qualidade até calibração.",
 )
 
 
@@ -118,16 +132,52 @@ def _rotulos(caso: Caso, blocos: tuple[Bloco, ...]) -> str:
     )
 
 
-def _trecho_principal(caso: Caso) -> str:
-    escolhido = None
-    for sinal in caso.sinais:
-        if sinal.pontos <= 0:
-            continue
-        if escolhido is None or sinal.pontos > escolhido.pontos:
-            escolhido = sinal
-    if escolhido is None:
-        return ""
-    return f'"{escolhido.trecho}"'
+def _patrimonio(item: CasoPontuado) -> str:
+    c, p = item.caso, item.pontos
+    rotulos = []
+    if p.acordo_anterior:
+        rotulos.append("acordo recente em outro processo")
+    if p.imovel:
+        rotulos.append("imóvel " + c.resumo_imovel.fase)
+    if p.transito:
+        rotulos.append("trânsito em julgado" if p.transito == 15 else "cumprimento de sentença")
+    if p.veiculo:
+        rotulos.append("veículo")
+    if p.espolio:
+        rotulos.append("espólio devedor")
+    if p.codevedor:
+        rotulos.append("codevedor confirmado")
+    return "; ".join(rotulos)
+
+
+def _alertas(caso: Caso) -> str:
+    rotulos = [_rotulos(caso, (Bloco.DESCONTO, Bloco.ALERTA))]
+    rotulos.extend(s.rotulo for s in caso.sinais if s.chave in {"bem_de_familia", "penhora"})
+    if not caso.resumo_imovel.desconto:
+        rotulos.extend("leilão mencionado: bem/fase a conferir" for s in caso.sinais if s.chave == "leilao_negativo")
+    if caso.resumo_imovel.desconto:
+        rotulos.append(f"fase tardia: {caso.resumo_imovel.fase} ({caso.resumo_imovel.desconto})")
+    rotulos.extend(f"{ROTULOS[a.tipo]}: {ESTADOS[a.estado]} — {a.sujeito or 'sujeito a conferir'} "
+                   f"({a.polo or 'polo a conferir'})" + (f"; {a.imovel_id}" if a.imovel_id else "")
+                   for a in caso.alertas)
+    return "; ".join(r for r in rotulos if r)
+
+
+def _trecho_principal(item: CasoPontuado) -> str:
+    caso, pontos = item.caso, item.pontos
+    candidatos = []
+    if pontos.acordo_anterior:
+        candidatos.extend((pontos.acordo_anterior, s.trecho) for s in caso.sinais if s.chave == "acordo_outro_processo")
+    if pontos.imovel:
+        candidatos.extend((pontos.imovel, e.trecho) for e in caso.resumo_imovel.evidencias_pontuadas
+                          if e.chave in {"imovel_identificado", "imovel_penhorado"})
+    candidatos.extend((s.pontos, s.trecho) for s in caso.sinais
+                      if (s.bloco is Bloco.TRANSITO and pontos.transito) or (s.bloco is Bloco.VEICULO and pontos.veiculo))
+    if candidatos:
+        return '"' + max(candidatos, key=lambda x: x[0])[1] + '"'
+    if caso.resumo_imovel.evidencias_pontuadas:
+        return '"' + caso.resumo_imovel.evidencias_pontuadas[-1].trecho + '"'
+    return _alertas(caso)
 
 
 def _tipo_credor(caso: Caso) -> str:
@@ -141,9 +191,80 @@ def _tipo_credor(caso: Caso) -> str:
 def _devedor(caso: Caso) -> str:
     if caso.devedor is None:
         return "não identificado"
-    if caso.avalista:
-        return f"{caso.devedor} [avalista/sócio]"
     return caso.devedor
+
+
+def _valores_score(item: CasoPontuado) -> list[object]:
+    caso = item.caso
+    return [
+                item.pontos.versao, caso.resumo_imovel.fase,
+                item.pontos.acordo_anterior, item.pontos.imovel, item.pontos.espolio,
+                item.pontos.codevedor, item.pontos.descontos,
+                (f"{caso.acordo_evidencias[0].data_evento:%d/%m/%Y}" +
+                 (" (aproximada pela publicação)" if caso.acordo_evidencias[0].data_aproximada else "")) if caso.acordo_evidencias else "",
+                formatar_cnj(caso.acordo_evidencias[0].processo) if caso.acordo_evidencias else "",
+                "; ".join((*caso.pendencias, *caso.resumo_imovel.pendencias)),
+    ]
+
+
+def _valores_alertas(caso: Caso) -> list[str]:
+    valores = []
+    for tipo in TIPOS:
+        estados = {a.estado for a in caso.alertas if a.tipo == tipo}
+        # A confirmed event for one subject remains visible even when another
+        # subject needs review. The evidence tab preserves each separate state.
+        estado = next((e for e in ("confirmado", "conferir", "historico") if e in estados), "sem_informacao")
+        valores.append(ESTADOS[estado])
+    return valores
+
+
+def _legenda_alertas(ws: Worksheet, cobertura: str) -> None:
+    inicio = ws.max_row + 1
+    _escrever(ws, [])
+    _escrever(ws, ["Alertas informativos", "Condomínio, recuperação judicial e falência não excluem casos e não alteram a pontuação nem a ordem."])
+    explicacoes = (
+        "Fato explícito na fonte até a data da rodada, com sujeito e vínculo identificados; não é certidão atualizada.",
+        "Pedido, menção ou vínculo/cronologia insuficientes para confirmar; exige revisão.",
+        "Quitação/encerramento posterior documentado do mesmo débito/procedimento; evidências anteriores preservadas.",
+        "Nada pertinente identificado no material lido; não significa ausência de dívida, RJ ou falência.",
+    )
+    for estado, explicacao in zip(ESTADOS.values(), explicacoes, strict=True):
+        _escrever(ws, [estado, explicacao])
+    _escrever(ws, ["Leitura por parte/imóvel", "A coluna resume o estado mais relevante: confirmado, conferir, histórico. Consulte Alertas e Evidências dos alertas para cada sujeito, polo, imóvel, etapa e fonte."])
+    _escrever(ws, ["Datas dos alertas", "Data do fato vazia = desconhecida; data da publicação não substitui automaticamente a data do fato."])
+    _escrever(ws, ["Cobertura dos alertas", cobertura])
+    for row in ws.iter_rows(min_row=inicio, max_row=ws.max_row):
+        ws.row_dimensions[row[0].row].height = max(18, 15 * max(
+            ceil(len(str(c.value or "")) / (38 if c.column == 1 else 78)) for c in row))
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+
+
+def _aba_evidencias_alertas(ws: Worksheet, casos: list[CasoPontuado]) -> None:
+    larguras = (28, 30, 42, 32, 16, 32, 28, 20, 18, 22, 75, 48, 65, 25)
+    colunas = ("Caso-alvo", "Tipo", "Estado", "Sujeito", "Polo", "Imóvel", "Processo de origem",
+               "Etapa", "Data do fato", "Data da publicação", "Trecho", "Fonte", "Motivo do vínculo", "Dívida identificada")
+    _cabecalho(ws, colunas)
+    for item in casos:
+        for a in item.caso.alertas:
+            for e in a.evidencias:
+                _escrever(ws, [formatar_cnj(item.caso.numero_processo), ROTULOS[a.tipo], ESTADOS[a.estado],
+                               a.sujeito or "a conferir", a.polo or "a conferir", a.imovel_id or "não identificado",
+                               formatar_cnj(e.processo_origem), e.etapa, e.data_evento, e.data_publicacao,
+                               e.trecho, e.fonte, a.motivo, e.obrigacao_id or ""])
+                for cell in ws[ws.max_row]:
+                    # Imported text is evidence, never an Excel formula.
+                    if isinstance(cell.value, str):
+                        cell.data_type = "s"
+                    cell.alignment = Alignment(wrap_text=True, vertical="top")
+                for col in (9, 10):
+                    ws.cell(ws.max_row, col).number_format = "DD/MM/YYYY"
+                ws.row_dimensions[ws.max_row].height = max(30, min(300, 16 * max(
+                    ceil(len(str(cell.value or "")) / (largura - 3))
+                    for cell, largura in zip(ws[ws.max_row], larguras, strict=True))))
+    for i, largura in enumerate(larguras, 1):
+        ws.column_dimensions[ws.cell(1,i).column_letter].width = largura
+    ws.auto_filter.ref = f"A1:N{ws.max_row}"
 
 
 def _aba_casos(ws: Worksheet, casos: list[CasoPontuado]) -> None:
@@ -163,25 +284,22 @@ def _aba_casos(ws: Worksheet, casos: list[CasoPontuado]) -> None:
                 _tipo_credor(caso),
                 _devedor(caso),
                 _rotulos(caso, (Bloco.DESGASTE,)),
-                _rotulos(caso, (Bloco.ACORDO, Bloco.IMOVEL, Bloco.TRANSITO, Bloco.VEICULO)),
-                _rotulos(caso, (Bloco.DESCONTO, Bloco.ALERTA)),
+                _patrimonio(item),
+                _alertas(caso),
                 f"{caso.ultima_data:%d/%m} · {caso.ultimo_tipo}",
                 caso.n_publicacoes,
-                _trecho_principal(caso),
+                _trecho_principal(item),
+                *_valores_score(item),
+                *_valores_alertas(caso),
             ],
         )
-        celula_pontos = ws.cell(indice + 1, 2)
-        if item.pontos.total >= 75:
-            celula_pontos.fill = _VERDE
-        elif item.pontos.total >= 50:
-            celula_pontos.fill = _AMARELO
         processo = ws.cell(indice + 1, 3)
         processo.hyperlink = caso.link
-        for coluna in (10, 11, 12, 15):
+        for coluna in range(10, len(_COLUNAS) + 1):
             ws.cell(indice + 1, coluna).alignment = _QUEBRA
     ultima = ws.cell(1, len(_COLUNAS)).column_letter
     ws.auto_filter.ref = f"A1:{ultima}{ws.max_row}"
-    larguras = (6, 10, 28, 10, 28, 40, 32, 18, 32, 36, 36, 36, 24, 16, 48)
+    larguras = (6, 10, 28, 10, 28, 40, 32, 18, 32, 36, 36, 36, 24, 16, 48, 30, 20, 16, 16, 16, 16, 16, 32, 28, 55, 44, 44, 44)
     for indice, largura in enumerate(larguras, start=1):
         ws.column_dimensions[ws.cell(1, indice).column_letter].width = largura
 
@@ -250,8 +368,11 @@ def _aba_como_ler(ws: Worksheet, resumo: ResumoRodada) -> None:
     _escrever(ws, ["Fora por ter menos de 1 ano", resumo.processos_recentes])
     _escrever(ws, ["Dias de histórico lidos", resumo.dias_historico])
     _escrever(ws, ["Na planilha", resumo.casos_na_planilha])
+    _escrever(ws, ["Versão do score", resumo.versao_score])
+    _escrever(ws, ["Cobertura histórica", resumo.cobertura_historica])
     _escrever(ws, [])
     _escrever(ws, [f"Gerado em {resumo.gerado_em:%d/%m/%Y %H:%M}"])
+    _legenda_alertas(ws, resumo.cobertura_alertas)
     ws.column_dimensions["A"].width = 42
     ws.column_dimensions["B"].width = 88
     for cell in ws["B"]:
@@ -271,4 +392,5 @@ def escrever_planilha(
     _aba_casos(aba_casos, casos)
     _aba_publicacoes(wb.create_sheet("Publicações"), casos, publicacoes)
     _aba_como_ler(wb.create_sheet("Como ler"), resumo)
+    _aba_evidencias_alertas(wb.create_sheet("Evidências dos alertas"), casos)
     wb.save(caminho)

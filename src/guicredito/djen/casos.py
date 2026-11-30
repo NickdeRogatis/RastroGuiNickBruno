@@ -1,33 +1,13 @@
-"""Fold many publications of one process into a single case.
+"""Consolidate publications, dated events and all debtor parties per CNJ.
 
-``pipeline`` calls ``resumir`` on each collection publication, then
-``montar_casos`` on that whole list. ``resumir`` asks ``partes`` for the
-creditor and debtor names, ``sinais`` for the phrases worth points, and
-``texto.ano_cnj`` plus ``anos_citados`` for how old the debt looks.
-
-``montar_casos`` groups by process number. The newest act supplies the
-class, the court, the link and the last publication date. The creditor is
-the highest-precedence name (fund, then bank, then company, then person).
-``so_empresa`` is true when every debtor is a company. ``pipeline`` drops
-those before ``pontuacao`` sees them. ``comarca`` shortens the court name
-for the Comarca column that ``planilha`` writes.
-
-``acordo_vigente`` is true when the newest settlement news in the case is
-``acordo_homologado`` and no later (or same-day) publication says
-``acordo_descumprido``. ``pipeline`` drops those cases: the creditor is
-being paid and has no reason to sell. A ``penhora_levantada`` erases the
-seizure signals of that publication and of every older one.
-
-``marcar_acordos`` runs after ``montar_casos``. A debtor with a settlement
-still in force in one process earns 30 points on each of their *other*
-processes that have no settlement of their own. Names match after
-``normalizar`` and only with three words or more, so short homonyms do
-not match.
+The latest period act supplies presentation fields. Property stages are resolved
+from the complete event sequence; settlement identities are checked in acordos.
+The legacy avalista flag is retained for old consumers, not used as proof of role.
 """
 
 import re
-from collections.abc import Iterable
 from dataclasses import replace
+from collections.abc import Iterable
 
 from guicredito.djen.modelos import (
     Bloco,
@@ -38,9 +18,13 @@ from guicredito.djen.modelos import (
     Sinal,
     TipoCredor,
 )
-from guicredito.djen.partes import eh_empresa, partes_do_cabecalho, tipo_credor
+from guicredito.djen.partes import partes_do_cabecalho, tipo_credor
 from guicredito.djen.sinais import PENHORAS_LEVANTAVEIS, detectar_sinais
-from guicredito.djen.texto import ano_cnj, formatar_cnj, normalizar
+from guicredito.djen.texto import ano_cnj, normalizar
+from guicredito.djen.acordos import marcar_acordos  # re-export for existing consumers
+from guicredito.djen.eventos import extrair_eventos
+from guicredito.djen.fases import resolver_fase
+from guicredito.djen.partes import construir_parte
 
 _COMARCA = re.compile(r"comarca de\s+(.+)", re.IGNORECASE)
 _MARCADOR = re.compile(
@@ -49,7 +33,6 @@ _MARCADOR = re.compile(
     re.IGNORECASE,
 )
 _CNJ_TJSP = re.compile(r"\d{7}-\d{2}\.(\d{4})\.8\.26\.\d{4}")
-_PALAVRAS_MINIMAS = 3
 _PRECEDENCIA = (
     TipoCredor.FUNDO,
     TipoCredor.BANCO,
@@ -66,9 +49,6 @@ def comarca(orgao: str) -> str:
         if cortes:
             nome = nome[: min(cortes)].strip()
         return nome
-    baixo = orgao.casefold()
-    if "foro central" in baixo or "regional" in baixo:
-        return "São Paulo"
     return orgao
 
 
@@ -115,9 +95,10 @@ def resumir(pub: Publicacao) -> ResumoPublicacao:
         classe=pub.classe,
         link=pub.link,
         credores=tuple(credores),
-        devedores=tuple(Parte(nome, eh_empresa(nome, pub.texto)) for nome in nomes_devedores),
+        devedores=tuple(p for nome in nomes_devedores if (p := construir_parte(nome, pub.texto)) is not None),
         sinais=detectar_sinais(pub.texto),
         anos_citados=anos_citados(pub.texto),
+        eventos=extrair_eventos(pub),
     )
 
 
@@ -155,6 +136,21 @@ def _sinais(itens: list[ResumoPublicacao]) -> tuple[Sinal, ...]:
 
 
 def _acordo_vigente(itens: list[ResumoPublicacao]) -> bool:
+    eventos = [e for i in itens for e in i.eventos if e.contexto == "acordo"]
+    if eventos:
+        nomes = {normalizar(p.nome) for i in itens for p in i.devedores}
+        acordos = [e for e in eventos if e.chave == "acordo_homologado" and e.data_evento
+                   and e.data_evento <= e.data_publicacao]
+        if not acordos:
+            return False
+        acordo = max(acordos, key=lambda e: e.data_evento)
+        if acordo.sujeito and acordo.sujeito != "*" and not nomes.issubset(set(acordo.sujeito.split("; "))):
+            return False
+        if len(nomes) > 1 and acordo.sujeito is None:
+            return False
+        return not any(e.chave == "acordo_descumprido" and
+                       (e.data_evento or e.data_publicacao) >= acordo.data_evento for e in eventos)
+    # Compatibility for callers that construct legacy summaries without events.
     vigente = False
     for item in _em_ordem(itens):
         chaves = {sinal.chave for sinal in item.sinais}
@@ -192,6 +188,9 @@ def montar_casos(resumos: Iterable[ResumoPublicacao]) -> list[Caso]:
             for parte in item.devedores:
                 chave = normalizar(parte.nome)
                 if chave in vistos:
+                    for indice, anterior in enumerate(devedores):
+                        if normalizar(anterior.nome) == chave and not anterior.documento and parte.documento:
+                            devedores[indice] = replace(anterior, documento=parte.documento)
                     continue
                 vistos.add(chave)
                 devedores.append(parte)
@@ -206,7 +205,7 @@ def montar_casos(resumos: Iterable[ResumoPublicacao]) -> list[Caso]:
                 link=atual.link,
                 credor=credor,
                 tipo_credor=tipo,
-                devedor="; ".join(pessoas) or None,
+                devedor="; ".join(parte.nome for parte in devedores) or None,
                 avalista=bool(pessoas) and bool(empresas),
                 so_empresa=bool(empresas) and not pessoas,
                 ano_divida=_ano_divida(numero, itens),
@@ -215,45 +214,9 @@ def montar_casos(resumos: Iterable[ResumoPublicacao]) -> list[Caso]:
                 ultimo_tipo=atual.tipo,
                 n_publicacoes=len(itens),
                 acordo_vigente=_acordo_vigente(itens),
+                eventos=tuple(e for item in _em_ordem(itens) for e in item.eventos),
+                devedores=tuple(devedores),
+                resumo_imovel=resolver_fase(tuple(e for item in itens for e in item.eventos)),
             )
         )
     return casos
-
-
-def _nomes_para_cruzar(caso: Caso) -> list[str]:
-    if caso.devedor is None:
-        return []
-    nomes = [normalizar(nome) for nome in caso.devedor.split("; ")]
-    return [nome for nome in nomes if len(nome.split()) >= _PALAVRAS_MINIMAS]
-
-
-def marcar_acordos(casos: list[Caso], referencia: Iterable[Caso]) -> list[Caso]:
-    acordos: dict[str, set[str]] = {}
-    for caso in referencia:
-        if not caso.acordo_vigente:
-            continue
-        for nome in _nomes_para_cruzar(caso):
-            acordos.setdefault(nome, set()).add(caso.numero_processo)
-    marcados: list[Caso] = []
-    for caso in casos:
-        if caso.acordo_vigente:
-            marcados.append(caso)
-            continue
-        outros = {
-            numero
-            for nome in _nomes_para_cruzar(caso)
-            for numero in acordos.get(nome, set())
-            if numero != caso.numero_processo
-        }
-        if not outros:
-            marcados.append(caso)
-            continue
-        sinal = Sinal(
-            "acordo_outro_processo",
-            Bloco.ACORDO,
-            30,
-            "acordo em outro processo",
-            f"Acordo homologado no processo {formatar_cnj(min(outros))}",
-        )
-        marcados.append(replace(caso, sinais=caso.sinais + (sinal,)))
-    return marcados

@@ -39,8 +39,8 @@ def resumo(**alteracoes) -> ResumoPublicacao:
     [
         ("UPJ da 1ª a 4ª Varas Civeis da Comarca de Itapetininga", "Itapetininga"),
         ("1ª Vara Cível da Comarca de São Bernardo do Campo", "São Bernardo do Campo"),
-        ("UPJ da 11ª a 15ª Varas Cíveis - Foro Central Cível", "São Paulo"),
-        ("UPJ da 9ª a 14ª Varas Cíveis - Regional II - Santo Amaro", "São Paulo"),
+        ("UPJ da 11ª a 15ª Varas Cíveis - Foro Central Cível", "UPJ da 11ª a 15ª Varas Cíveis - Foro Central Cível"),
+        ("UPJ da 9ª a 14ª Varas Cíveis - Regional II - Santo Amaro", "UPJ da 9ª a 14ª Varas Cíveis - Regional II - Santo Amaro"),
         ("Central de Mandados - Taubaté", "Central de Mandados - Taubaté"),
     ],
 )
@@ -102,7 +102,7 @@ def test_avalista():
             )
         ]
     )[0]
-    assert caso.devedor == "JOÃO EXEMPLO"
+    assert caso.devedor == "LOJA EXEMPLO LTDA; JOÃO EXEMPLO"
     assert caso.avalista is True
 
 
@@ -166,21 +166,19 @@ def _acordos(caso) -> list[Sinal]:
     return [s for s in caso.sinais if s.chave == "acordo_outro_processo"]
 
 
-def test_acordo_em_a_pontua_b_e_nao_a():
+def test_acordo_legado_sem_data_e_identidade_nao_pontua():
     a = caso_de(PROC_ACORDO, "JOSÉ CARLOS DA SILVA", ACORDO)
     b = caso_de(PROC_OUTRO, "JOSÉ CARLOS DA SILVA")
     marcado_a, marcado_b = marcar_acordos([a, b], [a, b])
     assert _acordos(marcado_a) == []
-    (sinal,) = _acordos(marcado_b)
-    assert (sinal.bloco, sinal.pontos, sinal.rotulo) == (Bloco.ACORDO, 30, "acordo em outro processo")
-    assert sinal.trecho == "Acordo homologado no processo 1000001-18.2023.8.26.0001"
+    assert _acordos(marcado_b) == []
 
 
 def test_nome_com_acento_e_espaco_diferentes_casa():
     a = caso_de(PROC_ACORDO, "JOSÉ CARLOS DA SILVA", ACORDO)
     b = caso_de(PROC_OUTRO, "Jose Carlos da  Silva")
     (marcado_b,) = marcar_acordos([b], [a, b])
-    assert len(_acordos(marcado_b)) == 1
+    assert _acordos(marcado_b) == []
 
 
 def test_nome_de_duas_palavras_nao_casa():
@@ -194,7 +192,7 @@ def test_segundo_devedor_conta():
     a = caso_de(PROC_ACORDO, "JOSÉ CARLOS DA SILVA", ACORDO)
     b = caso_de(PROC_OUTRO, "MARIA EXEMPLO FICTÍCIA; JOSÉ CARLOS DA SILVA")
     (marcado_b,) = marcar_acordos([b], [a, b])
-    assert len(_acordos(marcado_b)) == 1
+    assert _acordos(marcado_b) == []
 
 
 def test_mesmo_numero_no_historico_nao_conta():

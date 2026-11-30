@@ -33,10 +33,10 @@ class Bloco(StrEnum):
     ``planilha`` uses the block to choose the column the label goes in.
     """
 
-    ACORDO = "acordo"  # settled in another case (max 30)
-    IMOVEL = "imovel"  # real estate: seized, appraised, auction (max 25)
+    ACORDO = "acordo"  # verified recent settlement (max 40)
+    IMOVEL = "imovel"  # legacy real-estate labels; events resolve score
     TRANSITO = "transito"  # final judgment (max 15)
-    DESGASTE = "desgaste"  # wear: failed bank block, failed settlement, archived (max 15)
+    DESGASTE = "desgaste"  # wear labels only; no positive points
     VEICULO = "veiculo"  # car (max 3)
     DESCONTO = "desconto"  # negative points, no cap (no assets, Defensoria...)
     ALERTA = "alerta"  # 0 points, shown only as a warning
@@ -86,6 +86,46 @@ class Sinal:
 class Parte:
     nome: str
     empresa: bool
+    documento: str | None = None
+    papel: str | None = None
+    origem: str | None = None
+
+
+VERSAO_SCORE = "reuniao-2026-11-29-v2"
+
+
+@dataclass(frozen=True)
+class EventoScore:
+    chave: str
+    processo: str
+    data_evento: date | None
+    data_publicacao: date
+    data_aproximada: bool
+    imovel_id: str | None
+    sujeito: str | None
+    trecho: str
+    fonte: str
+    contexto: str
+
+
+@dataclass(frozen=True)
+class ResumoImovel:
+    fase: str = "sem_evidencia"
+    bonus: int = 0
+    desconto: int = 0
+    evidencias: tuple[EventoScore, ...] = ()
+    pendencias: tuple[str, ...] = ()
+    evidencias_pontuadas: tuple[EventoScore, ...] = ()
+
+
+@dataclass(frozen=True)
+class VinculoRevisado:
+    processo_alvo: str
+    processo_acordo: str
+    devedor_alvo: str
+    devedor_acordo: str
+    evidencia: str
+    revisado_em: date
 
 
 @dataclass(frozen=True)
@@ -100,6 +140,46 @@ class ResumoPublicacao:
     devedores: tuple[Parte, ...]
     sinais: tuple[Sinal, ...]
     anos_citados: tuple[int, ...]
+    eventos: tuple[EventoScore, ...] = ()
+
+
+@dataclass(frozen=True)
+class EvidenciaAlerta:
+    tipo: str
+    etapa: str
+    processo_origem: str
+    sujeito: str | None
+    documento: str | None
+    polo: str | None
+    imovel_id: str | None
+    data_evento: date | None
+    data_publicacao: date
+    trecho: str
+    fonte: str
+    obrigacao_id: str | None = None
+
+
+@dataclass(frozen=True)
+class VinculoAlertaRevisado:
+    caso_alvo: str
+    processo_origem: str
+    sujeito_origem: str
+    sujeito_alvo: str
+    polo_alvo: str
+    imovel_id: str | None
+    evidencia: str
+    revisado_em: date
+
+
+@dataclass(frozen=True)
+class AlertaCaso:
+    tipo: str
+    estado: str
+    sujeito: str | None
+    polo: str | None
+    imovel_id: str | None
+    evidencias: tuple[EvidenciaAlerta, ...]
+    motivo: str
 
 
 @dataclass(frozen=True)
@@ -122,6 +202,12 @@ class Caso:
     # True when the newest settlement news in the case is an approved deal,
     # with no later "acordo descumprido". ``pipeline`` drops these cases.
     acordo_vigente: bool = False
+    eventos: tuple[EventoScore, ...] = ()
+    devedores: tuple[Parte, ...] = ()
+    resumo_imovel: ResumoImovel = ResumoImovel()
+    pendencias: tuple[str, ...] = ()
+    acordo_evidencias: tuple[EventoScore, ...] = ()
+    alertas: tuple[AlertaCaso, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,6 +220,9 @@ class Pontuacao:
     credor: int
     descontos: int
     total: int
+    espolio: int = 0
+    codevedor: int = 0
+    versao: str = VERSAO_SCORE
 
 
 @dataclass(frozen=True)
@@ -158,3 +247,6 @@ class ResumoRodada:
     casos_na_planilha: int
     gerado_em: datetime
     processos_acordo: int = 0
+    versao_score: str = VERSAO_SCORE
+    cobertura_historica: str = "Somente publicações lidas; não é pesquisa integral de cinco anos."
+    cobertura_alertas: str = "Somente fontes lidas; sem informação não significa ausência."

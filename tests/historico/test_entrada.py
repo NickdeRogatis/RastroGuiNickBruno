@@ -54,3 +54,15 @@ def test_varios_devedores_na_mesma_celula_viram_pessoas(tmp_path):
     devedores = ler_devedores(p, 30)
     assert [d.nome for d in devedores] == ["JOÃO EXEMPLO DA SILVA", "MARIA EXEMPLO SOUZA"]
     assert [c.posicao for c in devedores[1].casos] == [1, 2]
+
+
+def test_posicoes_explicitas_preservam_numeracao_e_excluem_demais_casos(tmp_path):
+    p = planilha(tmp_path, [(i, "JOÃO EXEMPLO DA SILVA") for i in range(1, 17)])
+    ds = ler_devedores(p, posicoes=list(range(6, 16)))
+    assert [c.posicao for c in ds[0].casos] == [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+
+def test_posicao_inexistente_nao_vira_lote_incompleto(tmp_path):
+    p = planilha(tmp_path, [(6, "JOÃO EXEMPLO DA SILVA")])
+    with pytest.raises(ValueError, match="7"):
+        ler_devedores(p, posicoes=[6, 7])

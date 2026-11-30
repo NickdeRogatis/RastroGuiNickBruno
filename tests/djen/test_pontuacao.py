@@ -57,7 +57,7 @@ def test_exemplo_completo():
             s("gratuidade_devedor", X, -5),
         )
     )
-    assert pontuar(c) == Pontuacao(30, 15, 0, 10, 3, 5, -5, 58)
+    assert pontuar(c) == Pontuacao(30, 0, 0, 0, 3, 5, -5, 33)
 
 
 def test_acordo_homologado_no_proprio_caso_vale_zero():
@@ -77,7 +77,7 @@ def test_tetos_por_bloco():
             )
         )
     )
-    assert (p.imovel, p.desgaste, p.transito) == (25, 15, 15)
+    assert (p.imovel, p.desgaste, p.transito) == (0, 0, 15)
 
 
 def test_cumprimento_sem_frase_vale_10():

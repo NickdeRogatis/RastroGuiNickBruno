@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 import tempfile
+from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -23,7 +24,7 @@ from guicredito.dg_mais_de_600_mil.modelos import (
     rotulo_motivo,
 )
 from guicredito.djen.modelos import (
-    Bloco,
+    Bloco, EventoScore, Parte, ResumoImovel,
     CadernoInfo,
     Caso,
     CasoPontuado,
@@ -34,8 +35,10 @@ from guicredito.djen.modelos import (
     TipoCredor,
 )
 from guicredito.djen.texto import formatar_cnj
+from guicredito.djen.alertas import VERSAO_ALERTAS
+from guicredito.djen.alertas_locais import alerta_do_dict
 
-_VERSAO_CACHE = 1
+_VERSAO_CACHE = 3
 
 
 def pasta_rodada(pasta_filtro: Path, sigla: str, inicio: date, fim: date) -> Path:
@@ -173,6 +176,7 @@ def gravar_resumo_rodada(
         "somente_capas_locais": resumo.somente_capas_locais,
         "so_mencao_diario": resumo.so_mencao_diario,
         "cache_cadernos_reutilizado": resumo.cache_cadernos_reutilizado,
+        "cobertura_alertas": resumo.cobertura_alertas,
         "interrompido_por": resumo.interrompido_por,
         "publicacoes_lidas": resumo.publicacoes_lidas,
         "publicacoes_cobranca": resumo.publicacoes_cobranca,
@@ -207,6 +211,7 @@ def _assinatura_cadernos(
     fim: date,
     historico: int,
     ano_referencia: int,
+    assinatura_alertas: str = VERSAO_ALERTAS,
 ) -> dict[str, object]:
     return {
         "versao": _VERSAO_CACHE,
@@ -215,6 +220,7 @@ def _assinatura_cadernos(
         "fim": fim.isoformat(),
         "historico": historico,
         "ano_referencia": ano_referencia,
+        "assinatura_alertas": assinatura_alertas,
         "cadernos": [
             [info.data.isoformat(), info.versao, info.hash.lower()]
             for info, _ in cadernos
@@ -256,6 +262,15 @@ def _serializar_caso_pontuado(item: CasoPontuado) -> list[object]:
             p.descontos,
             p.total,
         ],
+        json.loads(json.dumps({
+            "eventos": [asdict(e) for e in c.eventos],
+            "devedores": [asdict(d) for d in c.devedores],
+            "resumo_imovel": asdict(c.resumo_imovel),
+            "pendencias": c.pendencias,
+            "acordo_evidencias": [asdict(e) for e in c.acordo_evidencias],
+            "alertas": [asdict(a) for a in c.alertas],
+            "espolio": p.espolio, "codevedor": p.codevedor, "versao": p.versao,
+        }, default=lambda d: d.isoformat())),
     ]
 
 
@@ -294,6 +309,25 @@ def _desserializar_caso_pontuado(dado: list[object]) -> CasoPontuado:
         descontos=int(pt[6]),  # type: ignore[index]
         total=int(pt[7]),  # type: ignore[index]
     )
+    if len(dado) > 17:
+        meta = dado[17]
+        def evento(d):
+            return EventoScore(**(d | {
+                "data_evento": date.fromisoformat(d["data_evento"]) if d["data_evento"] else None,
+                "data_publicacao": date.fromisoformat(d["data_publicacao"]),
+            }))
+        r = meta["resumo_imovel"]
+        resumo = ResumoImovel(r["fase"], r["bonus"], r["desconto"],
+                              tuple(evento(e) for e in r["evidencias"]), tuple(r["pendencias"]),
+                              tuple(evento(e) for e in r.get("evidencias_pontuadas", [])))
+        caso = replace(caso, eventos=tuple(evento(e) for e in meta["eventos"]),
+                       devedores=tuple(Parte(**p) for p in meta["devedores"]), resumo_imovel=resumo,
+                       pendencias=tuple(meta["pendencias"]),
+                       acordo_evidencias=tuple(evento(e) for e in meta["acordo_evidencias"]),
+                       alertas=tuple(alerta_do_dict(a) for a in meta.get("alertas", [])))
+        pontos = replace(pontos, espolio=meta["espolio"], codevedor=meta["codevedor"], versao=meta["versao"])
+    else:
+        pontos = replace(pontos, versao="legado-v1")
     return CasoPontuado(caso, pontos)
 
 
@@ -342,6 +376,7 @@ def salvar_cache_rodada(
     elegiveis_ordenados: list[CasoPontuado],
     mencoes_altas: dict[str, Decimal],
     pubs_candidatos: dict[str, list[Publicacao]],
+    assinatura_alertas: str = VERSAO_ALERTAS,
 ) -> Path:
     """Grava cache compactado dos elegíveis e menções para retomadas em segundos."""
     pasta_da_rodada.mkdir(parents=True, exist_ok=True)
@@ -355,6 +390,7 @@ def salvar_cache_rodada(
             fim=fim,
             historico=historico,
             ano_referencia=ano_referencia,
+            assinatura_alertas=assinatura_alertas,
         ),
         "contagens": contagens,
         "totais_comunicacoes": totais_comunicacoes,
@@ -386,6 +422,7 @@ def carregar_cache_rodada(
     fim: date,
     historico: int,
     ano_referencia: int,
+    assinatura_alertas: str = VERSAO_ALERTAS,
 ) -> dict[str, object] | None:
     """Carrega o cache se a assinatura de cadernos e parâmetros conferir exatamente."""
     caminho = pasta_da_rodada / "cache_rodada.json.gz"
@@ -399,6 +436,7 @@ def carregar_cache_rodada(
         fim=fim,
         historico=historico,
         ano_referencia=ano_referencia,
+        assinatura_alertas=assinatura_alertas,
     )
     try:
         with gzip.open(caminho, "rt", encoding="utf-8") as arquivo:

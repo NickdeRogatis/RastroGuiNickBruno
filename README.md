@@ -1,5 +1,7 @@
 # How to run
 
+Decisões da reunião: acompanhe entregas e pendências em [CHECKPOINTS_REUNIAO.md](CHECKPOINTS_REUNIAO.md).
+
 Python 3.12 or newer. From the project folder:
 
 ```bash

@@ -149,6 +149,8 @@ def pesquisar(devedor: Devedor, cliente, pasta: Path, max_abertos: int, max_pagi
     sem_lista = None
     try:
         linhas, total, descartadas, truncada = _buscar(devedor, cliente, max_paginas)
+    except KeyboardInterrupt:
+        return Pessoa(devedor, "interrompida", url, None, False, 0, ())
     except _SemLista as s:
         linhas, total, descartadas, truncada, sem_lista = [], (0 if s.status == "nao_localizado" else None), 0, False, s.status
     except _Parada as p:
@@ -168,6 +170,8 @@ def pesquisar(devedor: Devedor, cliente, pasta: Path, max_abertos: int, max_pagi
             continue
         try:
             feitos.append(_abrir(p, cliente, pasta))
+        except KeyboardInterrupt:
+            return Pessoa(devedor, "interrompida", url, total, truncada, descartadas, tuple(feitos + processos[i:]))
         except _Parada as parada:
             return Pessoa(devedor, parada.status, url, total, truncada, descartadas, tuple(feitos + processos[i:]))
     return Pessoa(devedor, situacao, url, total, truncada, descartadas, tuple(feitos))
@@ -177,26 +181,65 @@ def _json(valor):
     return valor.isoformat() if isinstance(valor, date) else str(valor)
 
 
+def _ler_pessoa(arquivo: Path, devedor: Devedor) -> Pessoa:
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    if dados.pop("devedor") != json.loads(json.dumps(asdict(devedor))):
+        raise ValueError("Resultado salvo pertence a outra pessoa. Confira a pasta da rodada.")
+    processos = []
+    for p in dados.pop("processos"):
+        p["recebido_em"] = date.fromisoformat(p["recebido_em"]) if p["recebido_em"] else None
+        p["marcas"], p["trechos"] = tuple(p["marcas"]), tuple(p["trechos"])
+        processos.append(ProcessoPessoa(**p))
+    return Pessoa(devedor=devedor, processos=tuple(processos), **dados)
+
+
+def _concluida(pessoa: Pessoa) -> bool:
+    return pessoa.situacao_busca in {"consultada", "nenhum_processo", "muitos_processos"} and all(
+        p.aberto or p.status in {"nao_aberto", "conferir_eproc", "nao_localizado"} for p in pessoa.processos
+    )
+
+
 def rodar(devedores: list[Devedor], cliente, saida: Path, max_abertos: int = 10, max_paginas: int = 10,
-          escrever=None) -> list[Pessoa]:
+          escrever=None, *, retomar: bool = True) -> list[Pessoa]:
     saida = Path(saida)
-    gravar_json(saida / "entrada.json", {"max_abertos": max_abertos, "max_paginas": max_paginas,
-                                         "devedores": [asdict(d) for d in devedores]})
-    pessoas: list[Pessoa] = []
-    parado = False
+    entrada = json.loads(json.dumps({"max_abertos": max_abertos, "max_paginas": max_paginas,
+                                    "devedores": [asdict(d) for d in devedores]}))
+    arquivo_entrada = saida / "entrada.json"
+    if arquivo_entrada.exists() and json.loads(arquivo_entrada.read_text(encoding="utf-8")) != entrada:
+        raise ValueError("Esta pasta pertence a outra seleção ou limites diferentes. Use outra --saida.")
+    pessoas = []
     for ordem, d in enumerate(devedores, start=1):
-        if parado:
-            pessoas.append(Pessoa(d, "nao_consultada", url_busca(d.nome), None, False, 0, ()))
-            continue
-        pessoa = pesquisar(d, cliente, saida, max_abertos, max_paginas)
-        pessoas.append(pessoa)
-        (saida / "pessoas").mkdir(parents=True, exist_ok=True)
-        (saida / "pessoas" / f"{ordem:02d}.json").write_text(
-            json.dumps(asdict(pessoa), ensure_ascii=False, indent=2, default=_json), encoding="utf-8")
-        parado = pessoa.situacao_busca in PARAR
+        arquivo = saida / "pessoas" / f"{ordem:02d}.json"
+        pessoas.append(_ler_pessoa(arquivo, d) if retomar and arquivo.exists() else
+                       Pessoa(d, "nao_consultada", url_busca(d.nome), None, False, 0, ()))
     if escrever is None:
         from guicredito.historico.planilha import escrever
+    gravar_json(arquivo_entrada, entrada)
+    # Rebuild the workbook even if a previous run stopped after saving a person JSON.
     escrever(saida / "pessoas.xlsx", pessoas)
+    for i, d in enumerate(devedores):
+        if retomar and _concluida(pessoas[i]):
+            print(f"Pessoa {i + 1}/{len(devedores)}: já concluída; resultado reutilizado.", flush=True)
+            continue
+        print(f"Pessoa {i + 1}/{len(devedores)}: consultando...", flush=True)
+        try:
+            pessoas[i] = pesquisar(d, cliente, saida, max_abertos, max_paginas)
+            gravar_json(saida / "pessoas" / f"{i + 1:02d}.json",
+                        json.loads(json.dumps(asdict(pessoas[i]), default=_json)))
+            escrever(saida / "pessoas.xlsx", pessoas)
+        except KeyboardInterrupt:
+            # A signal during publication leaves atomic files intact; retry publication once.
+            from dataclasses import replace
+            if not _concluida(pessoas[i]):
+                pessoas[i] = replace(pessoas[i], situacao_busca="interrompida")
+            gravar_json(saida / "pessoas" / f"{i + 1:02d}.json",
+                        json.loads(json.dumps(asdict(pessoas[i]), default=_json)))
+            escrever(saida / "pessoas.xlsx", pessoas)
+            print("Interrompido. Resultados salvos; repita o comando com a mesma --saida para retomar.", flush=True)
+            break
+        print(f"Pessoa {i + 1}/{len(devedores)}: {pessoas[i].situacao_busca}; planilha atualizada.", flush=True)
+        if pessoas[i].situacao_busca in PARAR | {"interrompida"}:
+            break
     return pessoas
 
 
@@ -204,4 +247,5 @@ def reprocessar(saida: Path, escrever=None) -> list[Pessoa]:
     saida = Path(saida)
     entrada = json.loads((saida / "entrada.json").read_text(encoding="utf-8"))
     devedores = [Devedor(d["nome"], d["chave"], tuple(CasoDjen(**c) for c in d["casos"])) for d in entrada["devedores"]]
-    return rodar(devedores, ClienteArquivo(saida), saida, entrada["max_abertos"], entrada["max_paginas"], escrever)
+    return rodar(devedores, ClienteArquivo(saida), saida, entrada["max_abertos"], entrada["max_paginas"], escrever,
+                 retomar=False)

@@ -347,3 +347,50 @@ PYTHONPATH=src .venv/bin/python -m guicredito parse --date 2025-07-22 \
   --raw data/raw --out data/parsed --report data/reports
 PYTHONPATH=src .venv/bin/python -m pytest -q
 ~~~
+
+## Score v2 e identidade de acordos
+
+O comando DJEN aplica o score v2 automaticamente. Para usar vínculos de identidade revisados entre dois processos já presentes nos dados:
+
+```bash
+.venv/bin/python -m guicredito.djen --inicio 2026-11-12 --fim 2026-11-23 --vinculos-acordos dados/vinculos-revisados.json
+```
+
+Veja o esquema em [READING_SCORE.md](READING_SCORE.md). Sem o arquivo, nome igual gera pendência; CPF/CNPJ correspondente pode confirmar identidade. O histórico continua limitado aos dias lidos. Planilhas existentes não são sobrescritas: a repetição recebe `_rodada_N`.
+
+## Localizações em documentos fornecidos
+
+Organiza local do processo, endereço declarado da parte e descrição do imóvel. Usa somente TXT/JSON locais selecionados e gera relatório separado, sem mudar o score.
+
+```bash
+.venv/bin/python -m guicredito.localizacoes processar \
+  --manifesto dados/localizacoes/entrada.json \
+  --saida saida/localizacoes/lote_01
+
+.venv/bin/python -m guicredito.localizacoes revisar \
+  --saida saida/localizacoes/lote_01 \
+  --revisoes dados/localizacoes/revisao.json
+```
+
+Esquema do manifesto, revisão e limitações: [READING_LOCALIZACOES.md](READING_LOCALIZACOES.md). Endereço nos autos não comprova residência atual. PDF sem texto/OCR fica pendente.
+
+## Localizações dos 30 maiores scores
+
+Seleciona os melhores processos da planilha indicada, consulta fontes públicas acessíveis por CNJ e extrai localizações conforme a origem. Mantém score e planilha originais.
+
+```bash
+.venv/bin/python -m guicredito.localizacoes lote \
+  --planilha saida/casos_djen_2026-11-12_a_2026-11-29.xlsx \
+  --top 30 \
+  --saida saida/localizacoes/top30_20261129
+```
+
+Abra `saida/localizacoes/top30_20261129/relatorio.html`. Repita o comando para retomar sem repetir consultas concluídas. Opções adicionais: `--documentos-fornecidos dados/localizacoes/entrada.json` para TXT/JSON/PDF textual próprio, `--cache CAMINHO/indice.json` para aquisições verificáveis e `--tentar-pendentes` para nova tentativa explícita após conferir o impedimento.
+
+Capa/movimentação não equivale a documento individual obtido; falta de acesso fica no relatório. Fontes externas: processo e município/UF do imóvel; endereço pessoal detalhado somente em documentos fornecidos. Eproc, OCR e filtro da capital continuam pendentes. Veja [o guia](READING_LOCALIZACOES.md) e [a cobertura real](docs/VALIDACAO_FONTES_LOCALIZACOES.md).
+
+## Alertas de condomínio, recuperação judicial e falência
+
+Os comandos DJEN normal e `--mais-de-600-mil` já incluem as flags, sem excluir casos nem mudar a pontuação. Para acrescentar evidências locais revisadas, use `--evidencias-alertas dados/alertas_revisados.json`. O formato e exemplos estão em [READING_ALERTAS.md](READING_ALERTAS.md).
+
+As planilhas anteriores são preservadas; cada execução imprime o caminho da nova rodada. O cache de capas/cadernos continua aproveitado na retomada.

@@ -1,23 +1,13 @@
-"""Turn one case into a score, then rank the list.
+"""Score v2: recent verified settlement, exclusive property stage, debtor composition.
 
-``pipeline`` calls ``pontuar`` on each case that is left after dropping
-company-only debtors, bank creditors and cases under one year old
-(``recente``). Points follow the order set at the 13/11 meeting: a
-settlement in another case (added by ``casos.marcar_acordos``), then real
-estate, then a final judgment, then wear and vehicle, from the ``Sinal``
-list built by ``sinais``. Each block stops at its cap. Discounts do not.
-A missing debtor subtracts 15 more. The total never goes below 0. Age
-adds no points.
-
-``ordenar`` sorts by total (highest first), then by older debt, then by
-process number, and cuts the list at ``limite``. ``planilha`` writes that
-cut, in that order, as the Casos sheet.
+Legacy signals remain visible but property and wear points are no longer summed.
+A late property stage contributes one discount; total is floored at zero.
 """
 
 from collections.abc import Iterable
 
 from guicredito.djen.modelos import Bloco, Caso, CasoPontuado, Pontuacao, TipoCredor
-from guicredito.djen.partes import eh_cumprimento
+from guicredito.djen.partes import eh_cumprimento, classificar_composicao
 
 PONTOS_CREDOR = {
     TipoCredor.FUNDO: 5,
@@ -25,10 +15,10 @@ PONTOS_CREDOR = {
     TipoCredor.EMPRESA: 5,
 }
 TETO_BLOCO = {
-    Bloco.ACORDO: 30,
+    Bloco.ACORDO: 40,
     Bloco.IMOVEL: 25,
     Bloco.TRANSITO: 15,
-    Bloco.DESGASTE: 15,
+    Bloco.DESGASTE: 0,
     Bloco.VEICULO: 3,
 }
 PONTOS_CUMPRIMENTO = 10
@@ -48,19 +38,20 @@ def recente(caso: Caso, ano_atual: int) -> bool:
 
 
 def pontuar(caso: Caso) -> Pontuacao:
-    acordo = _soma_bloco(caso, Bloco.ACORDO)
-    imovel = _soma_bloco(caso, Bloco.IMOVEL)
+    acordo = min(40, max((s.pontos for s in caso.sinais if s.chave == "acordo_outro_processo"), default=0))
+    imovel = caso.resumo_imovel.bonus
     transito = _soma_bloco(caso, Bloco.TRANSITO)
     if transito == 0 and eh_cumprimento(caso.classe):
         transito = PONTOS_CUMPRIMENTO
-    desgaste = _soma_bloco(caso, Bloco.DESGASTE)
+    desgaste = 0
     veiculo = _soma_bloco(caso, Bloco.VEICULO)
     credor = PONTOS_CREDOR.get(caso.tipo_credor, 0) if caso.tipo_credor is not None else 0
-    descontos = _soma_bloco(caso, Bloco.DESCONTO)
-    if caso.devedor is None:
+    descontos = _soma_bloco(caso, Bloco.DESCONTO) + caso.resumo_imovel.desconto
+    if caso.devedor is None and not caso.devedores:
         descontos -= DESCONTO_SEM_DEVEDOR
-    total = max(0, acordo + imovel + transito + desgaste + veiculo + credor + descontos)
-    return Pontuacao(acordo, imovel, transito, desgaste, veiculo, credor, descontos, total)
+    espolio, codevedor = (5 * int(v) for v in classificar_composicao(caso.devedores))
+    total = max(0, acordo + imovel + transito + veiculo + credor + descontos + espolio + codevedor)
+    return Pontuacao(acordo, imovel, transito, desgaste, veiculo, credor, descontos, total, espolio, codevedor)
 
 
 def ordenar(casos: Iterable[CasoPontuado], limite: int) -> list[CasoPontuado]:

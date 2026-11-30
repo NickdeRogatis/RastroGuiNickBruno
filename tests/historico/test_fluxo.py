@@ -143,7 +143,7 @@ def test_captcha_na_lista_para_e_grava_parcial(tmp_path):
     pessoas = rodar(_tres_pessoas(), c, tmp_path, escrever=lambda caminho, ps: escritas.append(ps))
     assert [p.situacao_busca for p in pessoas] == ["consultada", "captcha", "nao_consultada"]
     assert (tmp_path / "pessoas" / "01.json").exists()
-    assert len(escritas) == 1
+    assert [p.situacao_busca for p in escritas[-1]] == ["consultada", "captcha", "nao_consultada"]
     assert url_busca("PEDRO EXEMPLO LIMA") not in c.urls
 
 

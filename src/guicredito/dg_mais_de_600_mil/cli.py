@@ -34,6 +34,7 @@ def parse_args_filtro(argv: list[str]) -> argparse.Namespace:
         help="limite opcional de linhas exibidas em Casos após confirmação (padrão: todos os confirmados)",
     )
     parser.add_argument("--tribunal", default="TJSP", help="sigla do tribunal (padrão: TJSP)")
+    parser.add_argument("--evidencias-alertas", type=Path, help="JSON local de evidências e vínculos revisados; não altera o score")
     parser.add_argument(
         "--historico",
         type=int,
@@ -123,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         usar_cache_rodada=not args.sem_cache,
         max_consultas=args.max_consultas,
         intervalo=args.intervalo,
+        evidencias_alertas=args.evidencias_alertas,
     )
     pasta_estado = pasta_rodada(args.pasta_filtro, args.tribunal, args.inicio, args.fim)
     sufixo = " [funil por menção no diário]" if resumo.so_mencao_diario else ""

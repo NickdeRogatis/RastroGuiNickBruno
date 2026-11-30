@@ -1,3 +1,5 @@
+from dataclasses import replace
+from guicredito.djen.pontuacao import pontuar
 from datetime import date, datetime
 
 from openpyxl import load_workbook
@@ -59,7 +61,7 @@ def caso(**kw) -> Caso:
 
 def pontuado(total: int, **kw) -> CasoPontuado:
     base = caso(**kw)
-    return CasoPontuado(base, Pontuacao(0, 0, 0, 0, 0, 0, 0, total))
+    return CasoPontuado(base, replace(pontuar(base), total=total))
 
 
 def rodada(**kw) -> ResumoRodada:
@@ -90,8 +92,9 @@ def gravar(tmp_path, casos, publicacoes=None, resumo=None):
 
 def test_abas_e_cabecalho(tmp_path):
     wb = gravar(tmp_path, [])
-    assert wb.sheetnames == ["Casos", "Publicações", "Como ler"]
-    assert [c.value for c in wb["Casos"][1]] == CABECALHO
+    assert wb.sheetnames == ["Casos", "Publicações", "Como ler", "Evidências dos alertas"]
+    assert [c.value for c in wb["Casos"][1]][:15] == CABECALHO
+    assert "Versão do score" in [c.value for c in wb["Casos"][1]]
 
 
 def test_linha_do_caso(tmp_path):
@@ -112,12 +115,12 @@ def test_linha_do_caso(tmp_path):
     linha = [c.value for c in wb["Casos"][2]]
     assert linha[0] == 1
     assert linha[1] == 73
-    assert wb["Casos"]["B2"].fill.fgColor.rgb == "FFFFEB9C"
+    assert wb["Casos"]["B2"].fill.patternType is None
     assert linha[2] == "1003464-18.2022.8.26.0269"
     assert wb["Casos"]["C2"].hyperlink.target == LINK
-    assert linha[8] == "JOÃO EXEMPLO [avalista/sócio]"
+    assert linha[8] == "JOÃO EXEMPLO"
     assert linha[9] == "bloqueio infrutífero"
-    assert linha[10] == "acordo em outro processo; imóvel penhorado/avaliado; veículo"
+    assert linha[10] == "acordo recente em outro processo; veículo"
     assert linha[11] == "⚠ sem bens localizados; ⚠ devedor não localizado"
     assert linha[12] == "06/11 · Intimação"
     assert linha[14] == '"Acordo homologado"'
@@ -141,9 +144,9 @@ def test_cores_dos_pontos(tmp_path):
         ],
     )
     casos = wb["Casos"]
-    assert casos["B2"].fill.fgColor.rgb == "FFC6EFCE"
-    assert casos["B3"].fill.fgColor.rgb == "FFFFEB9C"
-    assert casos["B4"].fill.fgColor.rgb == "FFFFEB9C"
+    assert casos["B2"].fill.patternType is None
+    assert casos["B3"].fill.patternType is None
+    assert casos["B4"].fill.patternType is None
     assert casos["B5"].fill.patternType is None
 
 

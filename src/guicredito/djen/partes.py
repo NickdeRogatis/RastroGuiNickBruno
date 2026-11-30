@@ -11,12 +11,12 @@ labels such as EXEQUENTE and EXECUTADO out of the act text. ``tipo_credor``
 ranks a name as fund, bank, company or person, using ``texto.normalizar``.
 ``eh_empresa`` does the same for a debtor. A CNPJ counts only for the name
 it follows, so the creditor's CNPJ does not turn the debtor into a company.
-``pipeline`` later drops a case whose debtors are all companies.
+Company-only debtors are retained in score v2.
 """
 
 import re
 
-from guicredito.djen.modelos import TipoCredor
+from guicredito.djen.modelos import Parte, TipoCredor
 from guicredito.djen.texto import normalizar
 
 _BANCO = (
@@ -166,3 +166,37 @@ def partes_do_cabecalho(texto: str) -> tuple[list[str], list[str]]:
             else:
                 credores.append(nome)
     return credores, devedores
+
+
+def construir_parte(nome: str, texto: str) -> Parte | None:
+    """Keep party identity, never turn a representative into a co-debtor."""
+    if re.match(r"(?:inventariante|representante|advogad[oa])\b", normalizar(nome)):
+        return None
+    nome = re.split(r",?\s+(?:representad[oa]\s+(?:por|pel[oa])|na pessoa d[eo]|inventariante\s*:)", nome, maxsplit=1, flags=re.I)[0]
+    nome = _DOC_NUMERO.sub("", nome).strip(" ,;")
+    if not nome:
+        return None
+    # Only a document immediately attached to this exact party name is accepted.
+    m = re.search(r"(?<!\w)" + re.escape(normalizar(nome)) + r"\s*,?\s*\(?\s*(?:cpf|cnpj)\s*:?\s*([\d./-]+)", normalizar(texto))
+    documento = re.sub(r"\D", "", m[1]) if m else None
+    if documento and len(documento) not in (11, 14):
+        documento = None
+    return Parte(nome, eh_empresa(nome, texto), documento)
+
+
+def classificar_composicao(devedores: tuple[Parte, ...]) -> tuple[bool, bool]:
+    vistos_nomes, vistos_docs = set(), set()
+    espolio = False
+    quantidade = 0
+    for p in devedores:
+        nome = normalizar(p.nome)
+        if p.papel in {"inventariante", "representante", "advogado", "credor", "terceiro"} or re.match(r"(?:inventariante|representante|advogad[oa])\b", nome):
+            continue
+        if nome in vistos_nomes or (p.documento and p.documento in vistos_docs):
+            continue
+        vistos_nomes.add(nome)
+        if p.documento:
+            vistos_docs.add(p.documento)
+        quantidade += 1
+        espolio |= nome.startswith("espolio de ")
+    return espolio, quantidade >= 2

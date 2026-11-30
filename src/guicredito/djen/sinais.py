@@ -47,7 +47,7 @@ CATALOGO: list[tuple[str, Bloco, int, str, re.Pattern[str]]] = [
     (
         "bloqueio_negativo",
         Bloco.DESGASTE,
-        10,
+        0,
         "bloqueio infrutífero",
         re.compile(
             r"(sisbajud|bacenjud).{0,60}(infrutif|negativ)"
@@ -57,14 +57,14 @@ CATALOGO: list[tuple[str, Bloco, int, str, re.Pattern[str]]] = [
     (
         "acordo_frustrado",
         Bloco.DESGASTE,
-        10,
+        0,
         "acordo frustrado",
         re.compile(r"(conciliacao|acordo).{0,40}infrutif|nao houve acordo"),
     ),
     (
         "arquivamento_provisorio",
         Bloco.DESGASTE,
-        8,
+        0,
         "arquivamento provisório",
         re.compile(r"arquiv\w*.{0,15}provisori\w*"),
     ),
@@ -124,7 +124,7 @@ CATALOGO: list[tuple[str, Bloco, int, str, re.Pattern[str]]] = [
     (
         "leilao_negativo",
         Bloco.IMOVEL,
-        20,
+        0,
         "leilão negativo",
         re.compile(
             r"\b(leilao|praca|hasta)\b.{0,80}(negativ|desert)"
@@ -134,21 +134,21 @@ CATALOGO: list[tuple[str, Bloco, int, str, re.Pattern[str]]] = [
     (
         "imovel_penhorado",
         Bloco.IMOVEL,
-        15,
-        "imóvel penhorado/avaliado",
+        0,
+        "menção a imóvel (fase a conferir)",
         re.compile(r"penhor\w*.{0,25}imovel|avaliacao do imovel|imovel de matricula"),
     ),
     (
         "bem_de_familia",
         Bloco.IMOVEL,
-        8,
+        0,
         "bem de família",
         re.compile(r"bem de familia"),
     ),
     (
         "penhora",
         Bloco.IMOVEL,
-        6,
+        0,
         "penhora",
         re.compile(r"\bpenhora\b"),
     ),

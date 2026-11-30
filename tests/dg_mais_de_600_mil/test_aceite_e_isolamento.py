@@ -336,7 +336,7 @@ def test_aceite_4_fronteira_monetaria_599999_600000_60000001(tmp_path, item, faz
     assert resumo.cobertura_parcial is False
 
     wb = load_workbook(planilha)
-    assert wb.sheetnames == ["Casos", "Publicações", "Pendentes", "Como ler"]
+    assert wb.sheetnames == ["Casos", "Publicações", "Pendentes", "Como ler", "Evidências dos alertas"]
     linhas = list(wb["Casos"].iter_rows(min_row=2, values_only=True))
     assert len(linhas) == 1
     assert linhas[0][2] == formatar(n_acima)
@@ -412,7 +412,7 @@ def test_aceite_6_acordo_em_outro_processo_fora_do_filtro_mantem_pontuacao(
             id=1,
             data_disponibilizacao="2026-11-05",
             numero_processo=n_acordo,
-            texto="<p>Homologo o acordo celebrado entre as partes.</p>",
+            texto="<p>EXECUTADO: JOSÉ CARLOS DA SILVA CPF: 123.456.789-01 ADVOGADO: EXEMPLO. Homologo o acordo celebrado entre as partes.</p>",
             destinatarios=[{"nome": "EMPRESA EXEMPLO LTDA", "polo": "A"}, devedor_comum],
         )
     ]
@@ -421,7 +421,7 @@ def test_aceite_6_acordo_em_outro_processo_fora_do_filtro_mantem_pontuacao(
             id=2,
             data_disponibilizacao="2026-11-06",
             numero_processo=n_alvo,
-            texto="<p>Intime-se.</p>",
+            texto="<p>EXECUTADO: JOSÉ CARLOS DA SILVA CPF: 123.456.789-01 ADVOGADO: EXEMPLO. Intime-se.</p>",
             destinatarios=[{"nome": "LOJA EXEMPLO LTDA", "polo": "A"}, devedor_comum],
         )
     ]
@@ -458,9 +458,9 @@ def test_aceite_6_acordo_em_outro_processo_fora_do_filtro_mantem_pontuacao(
     linha_filtro = list(
         load_workbook(planilha_filtro)["Casos"].iter_rows(min_row=2, values_only=True)
     )[0]
-    # Mesmo score (+30 de acordo em outro processo + 5 credor = 35) e mesmos sinais
-    assert linha_filtro[1] == linha_norm[1] == 35
-    assert "acordo em outro processo" in str(linha_filtro[10])
+    # Mesmo score: acordo recente com CPF correspondente +20, credor +5.
+    assert linha_filtro[1] == linha_norm[1] == 25
+    assert "acordo recente em outro processo" in str(linha_filtro[10])
 
 
 def test_aceite_7_interrupcao_e_retomada_sem_duplicar_nem_repetir_consultas(
@@ -525,7 +525,8 @@ def test_aceite_7_interrupcao_e_retomada_sem_duplicar_nem_repetir_consultas(
         max_consultas=10,
         agora=datetime(2026, 11, 10, 10, 5),
     )
-    assert planilha2 == planilha
+    assert planilha2 != planilha
+    assert planilha.exists()  # preserva a rodada anterior usada em seleções
     assert len(esaj_2.urls) == 1
     assert formatar(n3)[:15] in esaj_2.urls[0]
     assert r2.consultas_nesta_rodada == 1
@@ -565,7 +566,7 @@ def test_aceite_8_nenhum_confirmado_com_pendentes_e_cobertura_parcial(tmp_path, 
     assert resumo.cobertura_parcial is True
 
     wb = load_workbook(planilha)
-    assert wb.sheetnames == ["Casos", "Publicações", "Pendentes", "Como ler"]
+    assert wb.sheetnames == ["Casos", "Publicações", "Pendentes", "Como ler", "Evidências dos alertas"]
     assert wb["Casos"].max_row == 1
     assert wb["Publicações"].max_row == 1
     assert wb["Pendentes"].max_row == 3

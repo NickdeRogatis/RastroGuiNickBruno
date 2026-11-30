@@ -12,9 +12,11 @@ _SUFIXO = re.compile(r"\s*\[[^\]]*\]\s*$")
 _COLUNAS = {"#", "Pontos", "Processo", "Devedor"}
 
 
-def ler_devedores(planilha: Path, top: int) -> list[Devedor]:
+def ler_devedores(planilha: Path, top: int = 30, *, posicoes: list[int] | None = None) -> list[Devedor]:
     from openpyxl import load_workbook
 
+    selecionadas = set(posicoes) if posicoes is not None else None
+    encontradas = set()
     wb = load_workbook(planilha, read_only=True, data_only=True)
     try:
         if "Casos" not in wb.sheetnames:
@@ -27,8 +29,12 @@ def ler_devedores(planilha: Path, top: int) -> list[Devedor]:
         for valores in linhas:
             row = dict(zip(cabecalho, valores))
             posicao = row["#"]
-            if not isinstance(posicao, int) or not 1 <= posicao <= top:
+            if not isinstance(posicao, int):
                 continue
+            incluir = posicao in selecionadas if selecionadas is not None else 1 <= posicao <= top
+            if not incluir:
+                continue
+            encontradas.add(posicao)
             caso = CasoDjen(posicao, int(row["Pontos"] or 0), normalizar_cnj(str(row["Processo"])))
             # The DJEN sheet joins several debtors of one case with "; ".
             for nome in _SUFIXO.sub("", str(row["Devedor"] or "")).split(";"):
@@ -41,6 +47,8 @@ def ler_devedores(planilha: Path, top: int) -> list[Devedor]:
                     casos.append(caso)
     finally:
         wb.close()
+    if selecionadas is not None and (faltam := selecionadas - encontradas):
+        raise ValueError(f"Posições não encontradas na planilha: {sorted(faltam)}")
     devedores = [
         Devedor(nome, chave, tuple(sorted(casos, key=lambda c: c.posicao)))
         for chave, (nome, casos) in por_chave.items()

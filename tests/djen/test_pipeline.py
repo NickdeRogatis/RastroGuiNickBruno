@@ -117,10 +117,10 @@ def test_rodar_ponta_a_ponta(tmp_path, item, fazer_zip):
     assert resumo.publicacoes_lidas == 7
     assert resumo.publicacoes_cobranca == 5
     assert resumo.processos == 4
-    assert resumo.processos_so_empresa == 1
+    assert resumo.processos_so_empresa == 0
     assert resumo.processos_banco == 1
     assert resumo.processos_recentes == 0
-    assert resumo.casos_na_planilha == 2
+    assert resumo.casos_na_planilha == 3
 
     wb = load_workbook(caminho)
     casos = wb["Casos"]
@@ -135,7 +135,7 @@ def test_rodar_ponta_a_ponta(tmp_path, item, fazer_zip):
     }
     assert linhas[CNJ_A][1] == 2
     assert linhas[CNJ_A][0] < linhas[CNJ_E][0]
-    assert wb["Publicações"].max_row == 4
+    assert wb["Publicações"].max_row == 5
 
 
 def test_rodar_pula_dia_sem_caderno(tmp_path, item, fazer_zip):
@@ -233,7 +233,8 @@ def test_historico_acha_acordo(tmp_path, item, fazer_zip):
     linhas = _linhas_casos(caminho)
     assert "1000001-18.2022.8.26.0001" not in linhas
     linha = linhas["1000002-18.2022.8.26.0002"]
-    assert "acordo em outro processo" in linha["Sinais de patrimônio"]
+    assert "identidade" in linha["Pendências"]
+    assert linha["Pontos de acordo"] == 0
 
 
 def test_historico_sem_caderno_segue(tmp_path, item, fazer_zip):
@@ -269,3 +270,35 @@ def test_processo_com_acordo_homologado_fica_fora(tmp_path, item, fazer_zip):
     assert "acordo descumprido" in linhas["1000002-18.2022.8.26.0002"]["Sinais de desgaste"]
     como_ler = {row[0]: row[1] for row in load_workbook(caminho)["Como ler"].iter_rows(values_only=True)}
     assert como_ler["Fora por acordo homologado no próprio processo"] == 1
+
+
+def test_repetir_rodada_preserva_planilha_anterior(tmp_path, item, fazer_zip):
+    cliente = _cliente(tmp_path, fazer_zip, {date(2026, 11, 6): [item(id=1)]})
+    a, _ = _rodar(tmp_path, cliente, date(2026, 11, 6), date(2026, 11, 6))
+    a.write_bytes(b"arquivo anterior com revisao manual")
+    b, _ = _rodar(tmp_path, cliente, date(2026, 11, 6), date(2026, 11, 6))
+    assert a != b
+    assert a.read_bytes() == b"arquivo anterior com revisao manual"
+    assert load_workbook(b)["Casos"].max_row == 1
+
+
+def test_descumprimento_no_periodo_cancela_acordo_do_historico(tmp_path, item, fazer_zip):
+    partes = [{"nome": "LOJA EXEMPLO LTDA", "polo": "A"},
+              {"nome": "JOÃO EXEMPLO DA SILVA", "polo": "P"}]
+    cliente = _cliente(tmp_path, fazer_zip, {
+        date(2026, 11, 6): [item(id=1, numero_processo=PROC_A,
+                                texto="Homologo o acordo.", destinatarios=partes)],
+        date(2026, 11, 9): [item(id=2, numero_processo=PROC_A, data_disponibilizacao="2026-11-09",
+                                texto="Descumprido o acordo, prossiga-se.", destinatarios=partes),
+                              item(id=3, numero_processo=PROC_B, data_disponibilizacao="2026-11-09",
+                                   texto="Intime-se.", destinatarios=partes)]})
+    caminho, r = _rodar(tmp_path, cliente, date(2026, 11, 9), date(2026, 11, 9), historico=1)
+    assert r.processos_acordo == 0
+    linhas = _linhas_casos(caminho)
+    assert len(linhas) == 2
+    assert all(l["Pontos de acordo"] == 0 and l["Publicações no período"] == 1 for l in linhas.values())
+
+
+def test_cli_aceita_vinculos_revisados():
+    from pathlib import Path
+    assert parse_args(["--vinculos-acordos", "dados/vinculos.json"]).vinculos_acordos == Path("dados/vinculos.json")

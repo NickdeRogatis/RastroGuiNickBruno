@@ -56,6 +56,8 @@ from guicredito.djen.modelos import (
 )
 from guicredito.djen.partes import classe_de_cobranca
 from guicredito.djen.pontuacao import pontuar, recente
+from guicredito.djen.alertas import extrair_alertas, consolidar_alertas
+from guicredito.djen.alertas_locais import carregar_alertas_locais, cobertura_alertas, novo_destino
 
 
 def _chave_ordenacao(item: CasoPontuado) -> tuple[int, int, str]:
@@ -64,9 +66,12 @@ def _chave_ordenacao(item: CasoPontuado) -> tuple[int, int, str]:
 
 def _resumos_de_cobranca(
     cadernos: Iterable[tuple[CadernoInfo, Path]],
+    evidencias=None,
 ) -> Iterable[ResumoPublicacao]:
     for _info, caminho in cadernos:
         for pub in ler_caderno(caminho):
+            if evidencias is not None:
+                evidencias.extend(extrair_alertas(pub))
             if classe_de_cobranca(pub.classe):
                 yield resumir(pub)
 
@@ -124,6 +129,7 @@ def rodar_mais_de_600_mil(
     max_consultas: int = 10,
     intervalo: float = 5.0,
     agora: datetime | None = None,
+    evidencias_alertas: Path | None = None,
 ) -> tuple[Path, ResumoRodadaFiltrada]:
     """Executa a pesquisa filtrada (> R$ 600.000,00) com isolamento de escrita."""
     if historico < 0:
@@ -133,6 +139,8 @@ def rodar_mais_de_600_mil(
     if max_consultas < 0:
         raise ValueError("--max-consultas não pode ser negativo.")
 
+    locais, vinculos_alertas, assinatura_alertas, fonte_alertas = carregar_alertas_locais(evidencias_alertas)
+    evidencias = list(locais)
     momento = agora or datetime.now()
     pasta_cadernos_filtro = pasta_filtro / "cadernos"
     pasta_capas_filtro = pasta_filtro / "capas"
@@ -183,6 +191,7 @@ def rodar_mais_de_600_mil(
             fim=fim,
             historico=historico,
             ano_referencia=momento.year,
+            assinatura_alertas=assinatura_alertas,
         )
         if usar_cache_rodada
         else None
@@ -226,6 +235,7 @@ def rodar_mais_de_600_mil(
             for pub in ler_caderno(caminho):
                 lidas_no_caderno += 1
                 publicacoes_lidas += 1
+                evidencias.extend(extrair_alertas(pub))
                 if classe_de_cobranca(pub.classe):
                     publicacoes_cobranca += 1
                     resumos.append(resumir(pub))
@@ -239,14 +249,17 @@ def rodar_mais_de_600_mil(
                 info = replace(info, total_comunicacoes=lidas_no_caderno)
             cadernos.append((info, caminho))
 
-        resumos_historico = list(_resumos_de_cobranca(cadernos_historico))
+        resumos_historico = list(_resumos_de_cobranca(cadernos_historico, evidencias))
 
         # Mesmas regras de seleção, consolidação, acordos e pontuação do DJEN normal,
         # porém mantendo todo o universo elegível antes do corte de 300.
-        casos = montar_casos(resumos)
-        casos = marcar_acordos(casos, casos + montar_casos(resumos_historico))
-        so_empresa = [caso for caso in casos if caso.so_empresa]
-        restantes = [caso for caso in casos if not caso.so_empresa]
+        referencia = montar_casos([*resumos_historico, *resumos])
+        contagens = {c.numero_processo: c.n_publicacoes for c in montar_casos(resumos)}
+        casos = [replace(c, n_publicacoes=contagens[c.numero_processo])
+                 for c in referencia if c.numero_processo in contagens]
+        casos = marcar_acordos(casos, referencia, data_referencia=fim)
+        casos = consolidar_alertas(casos, evidencias, vinculos_alertas, referencia=fim)
+        restantes = casos
         banco = [caso for caso in restantes if caso.tipo_credor is TipoCredor.BANCO]
         restantes = [caso for caso in restantes if caso.tipo_credor is not TipoCredor.BANCO]
         com_acordo = [caso for caso in restantes if caso.acordo_vigente]
@@ -255,7 +268,7 @@ def rodar_mais_de_600_mil(
         restantes = [caso for caso in restantes if not recente(caso, momento.year)]
 
         total_processos = len(casos)
-        total_so_empresa = len(so_empresa)
+        total_so_empresa = 0
         total_banco = len(banco)
         total_acordo = len(com_acordo)
         total_recentes = len(recentes)
@@ -284,6 +297,7 @@ def rodar_mais_de_600_mil(
                 fim=fim,
                 historico=historico,
                 ano_referencia=momento.year,
+                assinatura_alertas=assinatura_alertas,
                 contagens={
                     "publicacoes_lidas": publicacoes_lidas,
                     "publicacoes_cobranca": publicacoes_cobranca,
@@ -426,6 +440,7 @@ def rodar_mais_de_600_mil(
         publicacoes.update(_publicacoes_dos_casos(cadernos, faltantes_pubs))
 
     caminho_planilha = pasta_filtro / f"casos_djen_{inicio:%Y-%m-%d}_a_{fim:%Y-%m-%d}.xlsx"
+    caminho_planilha = novo_destino(caminho_planilha)
     resumo = ResumoRodadaFiltrada(
         inicio=inicio,
         fim=fim,
@@ -456,6 +471,7 @@ def rodar_mais_de_600_mil(
         candidatos_mencao_diario=len(candidatos_diario),
         candidatos_mencao_pendentes=candidatos_mencao_pendentes,
         cache_cadernos_reutilizado=cache_cadernos_reutilizado,
+        cobertura_alertas=cobertura_alertas([*cadernos, *cadernos_historico], fonte_alertas),
     )
 
     gravar_pendentes_csv(pasta_da_rodada, pendentes)
